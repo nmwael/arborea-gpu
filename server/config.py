@@ -18,7 +18,7 @@ class Settings:
 
     # Model defaults chosen to fit an RTX 5070 (12 GB).
     image_model: str = _env("VGI_IMAGE_MODEL", "stabilityai/stable-diffusion-xl-base-1.0")
-    image_variant: str = _env("VGI_IMAGE_VARIANT", "fp16")
+    image_variant: str = _env("VGI_IMAGE_VARIANT", "")
     # CPU offload crashes the Windows CPU allocator during SDXL VAE decode; keep images on GPU.
     image_cpu_offload: bool = _env("VGI_IMAGE_CPU_OFFLOAD", "0") in ("1", "true", "True")
     audio_model: str = _env("VGI_AUDIO_MODEL", "facebook/musicgen-small")
@@ -38,9 +38,11 @@ class Settings:
 settings = Settings()
 
 # Make sure Hugging Face caches land on E: (not the system drive).
-os.environ.setdefault("HF_HOME", str(settings.hf_home))
-os.environ.setdefault("HUGGINGFACE_HUB_CACHE", str(settings.hf_home / "hub"))
-os.environ.setdefault("TRANSFORMERS_CACHE", str(settings.hf_home / "transformers"))
+# Use direct assignment (not setdefault) so the E: path always wins over
+# any pre-existing HF_HOME / HUGGINGFACE_HUB_CACHE in the environment.
+os.environ["HF_HOME"] = str(settings.hf_home)
+os.environ["HUGGINGFACE_HUB_CACHE"] = str(settings.hf_home / "hub")
+os.environ["TRANSFORMERS_CACHE"] = str(settings.hf_home / "transformers")
 
 settings.output_dir.mkdir(parents=True, exist_ok=True)
 (settings.output_dir / "images").mkdir(parents=True, exist_ok=True)
