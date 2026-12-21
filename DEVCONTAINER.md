@@ -17,6 +17,8 @@ Add this to `.devcontainer/devcontainer.json`:
 ```json
 "containerEnv": {
   "VGI_API_BASE": "http://host.docker.internal:8188",
+  "VGI_IMAGE_URL": "http://host.docker.internal:8188/v1/images/generate",
+  "VGI_AUDIO_URL": "http://host.docker.internal:8188/v1/audio/generate",
   "VGI_API_URL": "http://host.docker.internal:8188/v1/images/generate"
 }
 ```

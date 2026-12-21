@@ -138,6 +138,12 @@ Override via environment variables:
 - `VGI_DEVICE` — `cuda` (default) or `cpu`
 - `VGI_HOST` / `VGI_PORT` — bind address (default `127.0.0.1:8188`)
 
+Container clients also use:
+
+- `VGI_API_BASE` — shared base URL (`http://host.docker.internal:8188`)
+- `VGI_IMAGE_URL` — image endpoint (falls back to legacy `VGI_API_URL`)
+- `VGI_AUDIO_URL` — audio endpoint
+
 ## Arborea portrait workflow
 
 The Arborea repo (`https://github.com/nmwael/arborea`) has 40 companion characters with portrait briefs in

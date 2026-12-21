@@ -10,7 +10,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
-DEFAULT_URL = os.getenv("VGI_API_URL", "http://127.0.0.1:8188/v1/audio/generate")
+API_BASE = os.getenv("VGI_API_BASE", "http://127.0.0.1:8188")
+DEFAULT_URL = os.getenv("VGI_AUDIO_URL") or f"{API_BASE}/v1/audio/generate"
 
 
 def main() -> int:
