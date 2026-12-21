@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
+import os
 import sys
 import urllib.request
+from pathlib import Path
 
-DEFAULT_URL = "http://127.0.0.1:8188/v1/images/generate"
+DEFAULT_URL = os.getenv("VGI_API_URL", "http://127.0.0.1:8188/v1/images/generate")
 
 
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--prompt", required=True)
     p.add_argument("--name", default=None)
+    p.add_argument("--out", help="Local output path (writes base64 response; works inside devcontainer)")
     p.add_argument("--negative", default=None)
     p.add_argument("--width", type=int, default=1024)
     p.add_argument("--height", type=int, default=1024)
@@ -34,6 +38,7 @@ def main() -> int:
         "seed": args.seed,
         "model": args.model,
         "name": args.name,
+        "return_base64": bool(args.out),
     }
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(args.url, data=data, headers={"Content-Type": "application/json"})
@@ -43,6 +48,18 @@ def main() -> int:
     except Exception as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+
+    if args.out:
+        encoded = body.get("image_base64")
+        if not encoded:
+            print("error: server did not return image_base64", file=sys.stderr)
+            return 1
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(base64.b64decode(encoded))
+        body = {**body, "local_path": str(out.resolve())}
+        body.pop("image_base64", None)
+
     print(json.dumps(body, indent=2))
     return 0
 

@@ -39,6 +39,9 @@ python E:\visualgpuinferance\scripts\generate_audio.py --name saltwatch-ambience
 - `POST /v1/images/generate` — `{prompt, width, height, steps, guidance_scale, seed, name, model}` -> PNG path
 - `POST /v1/audio/generate` — `{prompt, duration, name, model, seed}` -> WAV path
 - `POST /v1/admin/unload?which=all|image|audio` — free VRAM
+- Add `"return_base64": true` to image/audio requests when generating from inside the devcontainer; clients then write the file into the mounted repo.
+
+The Arborea checkout at `D:\dev\Arborea` already includes `.opencode/skills/gpu-inference/SKILL.md` and `.devcontainer/gpu-api.py` / `.devcontainer/arborea-portrait.py` helpers. The devcontainer config defines `VGI_API_BASE=http://host.docker.internal:8188`.
 
 ## Recommended models (RTX 5070 12GB)
 

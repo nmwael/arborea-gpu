@@ -5,3 +5,7 @@ outputs/
 models/
 .env
 *.log
+smoke*.json
+smoke*.txt
+image-smoke.*
+audio-smoke.*

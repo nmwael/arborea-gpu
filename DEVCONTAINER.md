@@ -1,0 +1,59 @@
+# Using the GPU API from the Arborea devcontainer
+
+The GPU API runs on the Windows host at `E:\visualgpuinferance` and listens on
+port `8188`. From a Docker/Podman devcontainer, reach it via
+`host.docker.internal`.
+
+## One-time host setup
+
+The API is started with `VGI_HOST=0.0.0.0` and `VGI_ALLOW_NONLOCAL=1` so the
+container can connect. On Windows, allow inbound TCP 8188 for the Docker NAT
+adapter if the firewall prompts.
+
+## Devcontainer setup
+
+Add this to `.devcontainer/devcontainer.json`:
+
+```json
+"containerEnv": {
+  "VGI_API_BASE": "http://host.docker.internal:8188",
+  "VGI_API_URL": "http://host.docker.internal:8188/v1/images/generate"
+}
+```
+
+The local Arborea checkout at `D:\dev\Arborea` is already configured with these
+variables, plus an OpenCode skill at
+`.opencode/skills/gpu-inference/SKILL.md`.
+
+## Verify
+
+From inside the devcontainer:
+
+```bash
+curl -s http://host.docker.internal:8188/health | python3 -m json.tool
+```
+
+## Generate a portrait
+
+```bash
+cd /workspaces/arborea
+python3 /opt/arborea-gpu/scripts/arborea_portrait.py \
+  --repo /workspaces/arborea \
+  --character saltwatch/brannoc-tull \
+  --out art/generated/portraits/brannoc-tull.png
+```
+
+If `/opt/arborea-gpu` is not mounted, copy the `scripts/` folder from this repo
+into the devcontainer workspace (or call the API directly with `curl`).
+
+## Generate audio
+
+```bash
+curl -sS -X POST http://host.docker.internal:8188/v1/audio/generate \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"dark ambient coastal dungeon drone, low bell, distant tide, loopable","duration":10,"name":"saltwatch-ambience"}' \
+  | python3 -m json.tool
+```
+
+The response contains a Windows host path. Add `"return_base64": true` and
+decode `audio_base64` if you need the file inside the container.

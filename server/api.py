@@ -55,6 +55,7 @@ class AudioRequest(BaseModel):
     model: Optional[str] = Field(default=None, description="HF model id override.")
     name: Optional[str] = Field(default=None, description="Output file stem (no extension).")
     seed: Optional[int] = Field(default=None, description="Random seed; omit for random.")
+    return_base64: bool = Field(default=False, description="Include base64 WAV in response.")
 
 
 class AudioResponse(BaseModel):
@@ -65,6 +66,7 @@ class AudioResponse(BaseModel):
     sample_rate: int
     seed: int
     seconds: float
+    audio_base64: Optional[str] = None
 
 
 @app.get("/health")
@@ -216,6 +218,10 @@ def generate_audio(req: AudioRequest):
     scipy.io.wavfile.write(str(path), rate=sr, data=audio_i16)
 
     actual_duration = round(len(audio_i16) / sr, 3)
+    audio_b64 = None
+    if req.return_base64:
+        audio_b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+
     return AudioResponse(
         ok=True,
         path=str(path),
@@ -224,6 +230,7 @@ def generate_audio(req: AudioRequest):
         sample_rate=sr,
         seed=seed,
         seconds=round(time.time() - started, 2),
+        audio_base64=audio_b64,
     )
 
 

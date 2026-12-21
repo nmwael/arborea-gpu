@@ -44,6 +44,24 @@ python -m server.main
 
 The server listens on `127.0.0.1:8188` by default. Change with `VGI_HOST` / `VGI_PORT`.
 
+### Run for the Arborea devcontainer
+
+To make the API reachable from inside the Arborea devcontainer as
+`http://host.docker.internal:8188`, bind to all host interfaces:
+
+```powershell
+cd E:\visualgpuinferance
+.\start-server-devcontainer.ps1
+```
+
+Then, inside the devcontainer:
+
+```bash
+curl -fsS http://host.docker.internal:8188/health | python3 -m json.tool
+```
+
+Allow inbound TCP 8188 through Windows Firewall if prompted. See `DEVCONTAINER.md`.
+
 ## Quick test
 
 ```powershell
@@ -75,11 +93,14 @@ curl -X POST http://127.0.0.1:8188/v1/audio/generate ^
   "guidance_scale": 7.5,
   "seed": null,
   "model": null,
-  "name": "optional-output-name"
+  "name": "optional-output-name",
+  "return_base64": false
 }
 ```
 
-Returns JSON with `path` (saved PNG), `seed`, `model`, `width`, `height`.
+Returns JSON with `path` (saved PNG on the host), `seed`, `model`, `width`, `height`, and optionally `image_base64`.
+
+Set `return_base64: true` when calling from inside a container so the image can be written into the mounted repo instead of relying on the Windows host path.
 
 ### POST /v1/audio/generate
 
@@ -88,11 +109,13 @@ Returns JSON with `path` (saved PNG), `seed`, `model`, `width`, `height`.
   "prompt": "string (required)",
   "duration": 8,
   "model": null,
-  "name": "optional-output-name"
+  "name": "optional-output-name",
+  "seed": null,
+  "return_base64": false
 }
 ```
 
-Returns JSON with `path` (saved WAV), `model`, `duration`, `sample_rate`.
+Returns JSON with `path` (saved WAV on the host), `model`, `duration`, `sample_rate`, and optionally `audio_base64`.
 
 ## Models (defaults)
 
