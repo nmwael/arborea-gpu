@@ -1,0 +1,54 @@
+﻿# Visual GPU Inference — Arborea integration
+
+This machine now has a local GPU inference API that complements `arborea`.
+
+- **Arborea repo (local clone for reference):** `C:\Users\ninom\AppData\Local\Temp\opencode\arborea`
+- **Arborea remote:** https://github.com/nmwael/arborea
+- **Inference server:** `E:\visualgpuinferance` (this folder), API at `http://127.0.0.1:8188`
+
+## How this fits Arborea
+
+Arborea is a browser dungeon-crawler (Vite + TS). It needs generated assets:
+
+- **Portraits** (40 companions) — see `arborea/docs/assets/ai-portraits.md` and `arborea/docs/lore/characters/**/<slug>.md`.
+  - Style: painterly dark-fantasy RPG companion portrait bust, 3/4 framing, dramatic chiaroscuro upper-left, rich saturated 256-color look, original (not Ishar).
+  - Generate at 768x1024 (or 1024x1024), then downscale/quantize to 256px for the game.
+- **Sprites / scene graphics** — concept art / textures / item icons can be generated, then hand-finished and packed with `npm run sprites:export` in arborea.
+- **Audio** — ambience/music/SFX drafts via MusicGen (WAV). Arborea currently uses procedural WebAudio (`src/audio/*`); generated WAVs can be used as reference or imported as assets.
+
+## Use with OpenCode
+
+This API is plain HTTP, so you can call it from OpenCode terminal commands or scripts:
+
+```powershell
+# 1) start the server (once)
+cd E:\visualgpuinferance
+.\.venv\Scripts\Activate.ps1
+python -m server.main
+
+# 2) generate a portrait (from another terminal / OpenCode shell)
+python E:\visualgpuinferance\scripts\generate_portrait.py --name brannoc-tull --prompt "<prompt from arborea character file + style template>"
+
+# 3) generate audio
+python E:\visualgpuinferance\scripts\generate_audio.py --name saltwatch-ambience --duration 10 --prompt "dark ambient coastal dungeon drone, low bell, distant tide, loopable"
+```
+
+## Endpoints
+
+- `GET /health` — status + loaded models + VRAM
+- `POST /v1/images/generate` — `{prompt, width, height, steps, guidance_scale, seed, name, model}` -> PNG path
+- `POST /v1/audio/generate` — `{prompt, duration, name, model, seed}` -> WAV path
+- `POST /v1/admin/unload?which=all|image|audio` — free VRAM
+
+## Recommended models (RTX 5070 12GB)
+
+- Image (default): `stabilityai/stable-diffusion-xl-base-1.0` (SDXL, fp16, CPU offload)
+- Audio (default): `facebook/musicgen-small`
+
+You can swap models per-request via `model` or globally via `VGI_IMAGE_MODEL` / `VGI_AUDIO_MODEL`.
+
+## Notes
+
+- First run downloads models into `E:\visualgpuinferance\models` (large).
+- The server lazy-loads models and (by default) keeps only one heavy pipeline loaded at a time to stay within 12GB.
+- Bind is localhost-only by default.
