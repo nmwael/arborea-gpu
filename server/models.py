@@ -74,6 +74,13 @@ class ModelManager:
     def unload_image(self) -> None:
         if self._image is None:
             return
+        # Release accelerate CPU-offload hooks before deleting the pipeline.
+        pipe = getattr(self._image, "pipe", None)
+        try:
+            if pipe is not None and hasattr(pipe, "maybe_free_model_hooks"):
+                pipe.maybe_free_model_hooks()
+        except Exception:
+            pass
         del self._image
         self._image = None
         self._flush()
@@ -114,11 +121,27 @@ class ModelManager:
         dtype = _dtype()
 
         # AutoPipeline picks SDXL vs SD1/2 etc. based on the model.
-        pipe = AutoPipelineForText2Image.from_pretrained(
-            model_id,
-            torch_dtype=dtype,
-            use_safetensors=True,
-        )
+        kwargs = {
+            "torch_dtype": dtype,
+            "use_safetensors": True,
+        }
+        # fp16 variants keep the SDXL cache load under the host's available RAM.
+        if settings.image_variant:
+            kwargs["variant"] = settings.image_variant
+
+        # Stream weights straight to VRAM on Windows. Materializing SDXL in CPU
+        # RAM first can exhaust the allocator or crash torch_cpu.dll.
+        streamed = False
+        if device == "cuda" and not settings.image_cpu_offload:
+            try:
+                pipe = AutoPipelineForText2Image.from_pretrained(
+                    model_id, **kwargs, device_map="cuda"
+                )
+                streamed = True
+            except Exception:
+                pipe = None
+        if not streamed:
+            pipe = AutoPipelineForText2Image.from_pretrained(model_id, **kwargs)
 
         # Memory savers that matter on 12 GB.
         try:
@@ -126,19 +149,16 @@ class ModelManager:
         except Exception:
             pass
         try:
-            pipe.enable_vae_slicing()
+            pipe.enable_vae_tiling()
         except Exception:
             pass
 
-        # Offload keeps peak VRAM down; slight speed cost, worth it on 12 GB.
-        offloaded = False
-        if device == "cuda":
+        if settings.image_cpu_offload and device == "cuda":
             try:
                 pipe.enable_model_cpu_offload()
-                offloaded = True
             except Exception:
-                offloaded = False
-        if not offloaded:
+                pipe = pipe.to(device)
+        elif not streamed:
             pipe = pipe.to(device)
 
         kind = "sdxl" if "xl" in model_id.lower() else "sd"

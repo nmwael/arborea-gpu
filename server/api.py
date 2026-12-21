@@ -3,7 +3,9 @@
 import base64
 import io
 import secrets
+import threading
 import time
+from functools import wraps
 from pathlib import Path
 from typing import Optional
 
@@ -18,6 +20,19 @@ app = FastAPI(
     version="0.1.0",
     description="Local GPU inference API for image and audio generation (Arborea companion).",
 )
+
+# Only one generation can safely run at a time: switching models unloads the
+# other pipeline, so concurrent image/audio requests can crash native torch.
+_generation_lock = threading.Lock()
+
+
+def serialized(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        with _generation_lock:
+            return fn(*args, **kwargs)
+
+    return wrapper
 
 
 class ImageRequest(BaseModel):
@@ -106,6 +121,7 @@ def _safe_stem(name: Optional[str], prefix: str) -> str:
 
 
 @app.post("/v1/images/generate", response_model=ImageResponse)
+@serialized
 def generate_image(req: ImageRequest):
     prompt = req.prompt.strip()
     if not prompt:
@@ -161,6 +177,7 @@ def generate_image(req: ImageRequest):
 
 
 @app.post("/v1/audio/generate", response_model=AudioResponse)
+@serialized
 def generate_audio(req: AudioRequest):
     prompt = req.prompt.strip()
     if not prompt:

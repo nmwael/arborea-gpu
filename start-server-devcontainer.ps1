@@ -10,6 +10,8 @@ $env:VGI_HOST = "0.0.0.0"
 $env:VGI_PORT = if ($env:VGI_PORT) { $env:VGI_PORT } else { "8188" }
 $env:VGI_ALLOW_NONLOCAL = "1"
 $env:VGI_DEVICE = if ($env:VGI_DEVICE) { $env:VGI_DEVICE } else { "cuda" }
-$env:VGI_KEEP_ONE_LOADED = "1"
+$env:VGI_IMAGE_VARIANT = if ($env:VGI_IMAGE_VARIANT) { $env:VGI_IMAGE_VARIANT } else { "fp16" }
+$env:VGI_IMAGE_CPU_OFFLOAD = "0"
+$env:VGI_KEEP_ONE_LOADED = "0"
 
 python -m server.main

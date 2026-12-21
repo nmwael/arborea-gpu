@@ -133,7 +133,10 @@ Returns JSON with `path` (saved WAV on the host), `model`, `duration`, `sample_r
 Override via environment variables:
 
 - `VGI_IMAGE_MODEL` — HF model id for images
+- `VGI_IMAGE_VARIANT` — HF weight variant for images (default `fp16`; set to empty to use full-precision weights)
+- `VGI_IMAGE_CPU_OFFLOAD` — default `0`; weights stream directly to GPU. CPU offload is unstable on Windows and can crash during VAE decode.
 - `VGI_AUDIO_MODEL` — HF model id for audio
+- `VGI_KEEP_ONE_LOADED` — default `0`; keep both default fp16 pipelines resident. Pipeline reloads are unstable on Windows; set to `1` only with larger models.
 - `VGI_HF_HOME` — model cache (default: `E:\visualgpuinferance\models`)
 - `VGI_DEVICE` — `cuda` (default) or `cpu`
 - `VGI_HOST` / `VGI_PORT` — bind address (default `127.0.0.1:8188`)

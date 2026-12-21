@@ -45,7 +45,7 @@ The Arborea checkout at `D:\dev\Arborea` already includes `.opencode/skills/gpu-
 
 ## Recommended models (RTX 5070 12GB)
 
-- Image (default): `stabilityai/stable-diffusion-xl-base-1.0` (SDXL, fp16, CPU offload)
+- Image (default): `stabilityai/stable-diffusion-xl-base-1.0` (SDXL, fp16, streamed directly to GPU)
 - Audio (default): `facebook/musicgen-small`
 
 You can swap models per-request via `model` or globally via `VGI_IMAGE_MODEL` / `VGI_AUDIO_MODEL`.
@@ -53,5 +53,5 @@ You can swap models per-request via `model` or globally via `VGI_IMAGE_MODEL` / 
 ## Notes
 
 - First run downloads models into `E:\visualgpuinferance\models` (large).
-- The server lazy-loads models and (by default) keeps only one heavy pipeline loaded at a time to stay within 12GB.
+- The server lazy-loads models and keeps both default fp16 pipelines loaded to avoid unstable reloads on Windows. Change `VGI_KEEP_ONE_LOADED=1` only if you switch to larger models.
 - Bind is localhost-only by default.

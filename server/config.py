@@ -18,14 +18,18 @@ class Settings:
 
     # Model defaults chosen to fit an RTX 5070 (12 GB).
     image_model: str = _env("VGI_IMAGE_MODEL", "stabilityai/stable-diffusion-xl-base-1.0")
+    image_variant: str = _env("VGI_IMAGE_VARIANT", "fp16")
+    # CPU offload crashes the Windows CPU allocator during SDXL VAE decode; keep images on GPU.
+    image_cpu_offload: bool = _env("VGI_IMAGE_CPU_OFFLOAD", "0") in ("1", "true", "True")
     audio_model: str = _env("VGI_AUDIO_MODEL", "facebook/musicgen-small")
 
     root: Path = Path(_env("VGI_ROOT", str(Path(__file__).resolve().parents[1])))
     hf_home: Path = Path(_env("VGI_HF_HOME", str(Path(__file__).resolve().parents[1] / "models")))
     output_dir: Path = Path(_env("VGI_OUTPUT_DIR", str(Path(__file__).resolve().parents[1] / "outputs")))
 
-    # Keep only one heavy pipeline resident by default to stay within 12 GB.
-    keep_one_loaded: bool = _env("VGI_KEEP_ONE_LOADED", "1") not in ("0", "false", "False")
+    # Keep both fp16 SDXL and MusicGen-small resident by default. Reloading a
+    # pipeline after unload is unstable on Windows; both fit in 12 GB VRAM.
+    keep_one_loaded: bool = _env("VGI_KEEP_ONE_LOADED", "0") in ("1", "true", "True")
 
     # Safety: local-only by default. Set to 1 to skip the localhost bind check.
     allow_nonlocal: bool = _env("VGI_ALLOW_NONLOCAL", "0") in ("1", "true", "True")
