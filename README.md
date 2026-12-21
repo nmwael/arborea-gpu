@@ -54,6 +54,12 @@ cd E:\visualgpuinferance
 .\start-server-devcontainer.ps1
 ```
 
+For automatic start after login, run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
+```
+
 Then, inside the devcontainer:
 
 ```bash
