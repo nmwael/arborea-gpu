@@ -24,6 +24,15 @@ def versions() -> dict:
     return out
 
 
+def scrub(obj):
+    """Drop base64 payloads (``*_base64`` keys) from a dumped request."""
+    if isinstance(obj, dict):
+        return {k: scrub(v) for k, v in obj.items() if not k.endswith("_base64")}
+    if isinstance(obj, list):
+        return [scrub(v) for v in obj]
+    return obj
+
+
 def build(endpoint: str, request: dict, inputs: dict | None = None) -> dict:
     """``request`` must already be stripped of base64 blobs."""
     return {

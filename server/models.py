@@ -25,7 +25,9 @@ def _dtype():
 class LoadedImage:
     model_id: str
     pipe: Any
-    kind: str  # "sdxl" | "sd15"
+    kind: str  # "sdxl" | "sd"
+    ip_adapter: bool = False
+    adapter_pipe: Any = None  # StableDiffusionXLAdapterPipeline sharing pipe's modules
 
 
 @dataclass
@@ -57,6 +59,8 @@ class ModelManager:
             "dtype": str(_dtype()).replace("torch.", ""),
             "gpu": gpu,
             "image_model_loaded": self._image.model_id if self._image else None,
+            "ip_adapter_loaded": bool(self._image and self._image.ip_adapter),
+            "t2i_adapter_loaded": bool(self._image and self._image.adapter_pipe is not None),
             "audio_model_loaded": self._audio.model_id if self._audio else None,
             "defaults": {
                 "image": settings.image_model,
@@ -114,6 +118,64 @@ class ModelManager:
             self._audio = self._load_audio(model_id)
             return self._audio
 
+    def ensure_ip_adapter(self, loaded: LoadedImage) -> None:
+        """Load the IP-Adapter into the base pipeline once; it stays resident."""
+        if loaded.ip_adapter:
+            return
+        with self._lock:
+            if loaded.ip_adapter:
+                return
+            from transformers import CLIPVisionModelWithProjection
+
+            pipe = loaded.pipe
+            # load_ip_adapter re-instantiates the current attention processor
+            # classes without arguments, which fails for SlicedAttnProcessor.
+            # Slicing isn't needed with PyTorch SDPA, so drop it first.
+            try:
+                pipe.disable_attention_slicing()
+            except Exception:
+                pass
+            # Register the image encoder ourselves, streamed to VRAM in fp16.
+            # diffusers' own path materializes it in fp32 in CPU RAM first, which
+            # exhausts the Windows commit limit with SDXL already loaded.
+            if getattr(pipe, "image_encoder", None) is None:
+                kwargs = {"dtype": _dtype()}
+                if _device() == "cuda":
+                    kwargs["device_map"] = "cuda"
+                encoder = CLIPVisionModelWithProjection.from_pretrained(
+                    settings.ip_adapter_repo, subfolder=settings.ip_adapter_encoder, **kwargs
+                )
+                pipe.register_modules(image_encoder=encoder.to(_device()))
+            pipe.load_ip_adapter(
+                settings.ip_adapter_repo,
+                subfolder=settings.ip_adapter_subfolder,
+                weight_name=settings.ip_adapter_weight,
+            )
+            if loaded.adapter_pipe is not None:
+                loaded.adapter_pipe.register_modules(image_encoder=pipe.image_encoder,
+                                                     feature_extractor=pipe.feature_extractor)
+            loaded.ip_adapter = True
+
+    def get_adapter_pipe(self, loaded: LoadedImage):
+        """SDXL T2I-Adapter pipeline built from the loaded modules (no second UNet)."""
+        if loaded.adapter_pipe is not None:
+            return loaded.adapter_pipe
+        with self._lock:
+            if loaded.adapter_pipe is None:
+                from diffusers import StableDiffusionXLAdapterPipeline, T2IAdapter
+
+                adapter = T2IAdapter.from_pretrained(
+                    settings.t2i_adapter, torch_dtype=_dtype(), variant=settings.t2i_adapter_variant or None
+                ).to(_device())
+                components = {
+                    k: v
+                    for k, v in loaded.pipe.components.items()
+                    if k in ("vae", "text_encoder", "text_encoder_2", "tokenizer", "tokenizer_2", "unet",
+                             "scheduler", "feature_extractor", "image_encoder")
+                }
+                loaded.adapter_pipe = StableDiffusionXLAdapterPipeline(**components, adapter=adapter)
+        return loaded.adapter_pipe
+
     def _load_image(self, model_id: str) -> LoadedImage:
         from diffusers import AutoPipelineForText2Image
 
@@ -138,11 +200,13 @@ class ModelManager:
                 if i == len(variants) - 1:
                     raise
 
-        # Memory savers that matter on 12 GB.
-        try:
-            pipe.enable_attention_slicing()
-        except Exception:
-            pass
+        kind = "sdxl" if getattr(pipe, "text_encoder_2", None) is not None else "sd"
+        if kind == "sdxl" and settings.sdxl_vae.lower() != "none":
+            pipe = self._swap_vae(pipe, device, dtype)
+
+        # Memory saver that matters on 12 GB. (No attention slicing: PyTorch
+        # SDPA is already memory-efficient, slicing only costs speed, and the
+        # IP-Adapter loader has to remove it again, changing seeded output.)
         try:
             pipe.enable_vae_tiling()
         except Exception:
@@ -156,8 +220,27 @@ class ModelManager:
         elif not streamed:
             pipe = pipe.to(device)
 
-        kind = "sdxl" if "xl" in model_id.lower() else "sd"
         return LoadedImage(model_id=model_id, pipe=pipe, kind=kind)
+
+    @staticmethod
+    def _swap_vae(pipe, device: str, dtype):
+        """Replace SDXL's VAE with the fp16-safe one. The stock VAE overflows in
+        fp16, so diffusers upcasts it to fp32 for every decode, which roughly
+        doubles decode VRAM (a full 1024^2 decode peaked at 11.7 GB of 12)."""
+        from diffusers import AutoencoderKL
+
+        kwargs = {"torch_dtype": dtype, "use_safetensors": True}
+        if device == "cuda" and not settings.image_cpu_offload:
+            kwargs["device_map"] = "cuda"
+        try:
+            vae = AutoencoderKL.from_pretrained(settings.sdxl_vae, **kwargs)
+        except Exception:
+            return pipe  # keep the stock VAE if the download/load fails
+        old = pipe.vae
+        pipe.register_modules(vae=vae.to(device))
+        del old
+        gc.collect()
+        return pipe
 
     @staticmethod
     def _from_pretrained(cls, model_id: str, kwargs: dict, device: str):

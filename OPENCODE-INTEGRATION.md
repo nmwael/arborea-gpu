@@ -37,6 +37,10 @@ python E:\visualgpuinferance\scripts\generate_audio.py --name saltwatch-ambience
 
 - `GET /health` — status + loaded models + VRAM
 - `POST /v1/images/generate` — `{prompt, width, height, steps, guidance_scale, seed, name, model}` -> PNG path
+- `POST /v1/portraits/generate` — portrait masters + bust crop + palette-locked game size, style references
+- `POST /v1/textures/generate` — seamless textures, structure guides (bricks/flagstones/planks), palette lock
+- `POST /v1/images/postprocess` — crop/downscale/palette-quantize an existing image (CPU only)
+- Full request format: `GRAPHICS-ENDPOINTS.md`; CLI client: `scripts/generate_graphics.py`
 - `POST /v1/audio/generate` — `{prompt, duration, name, model, seed}` -> WAV path
 - `POST /v1/admin/unload?which=all|image|audio` — free VRAM
 - Add `"return_base64": true` to image/audio requests when generating from inside the devcontainer; clients then write the file into the mounted repo.

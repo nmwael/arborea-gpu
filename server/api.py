@@ -13,7 +13,15 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from .config import settings
-from .graphics.schemas import GraphicsResponse, PostprocessRequest, Variant
+from .graphics.schemas import (
+    PORTRAIT_NEGATIVE,
+    TEXTURE_NEGATIVE,
+    GraphicsResponse,
+    PortraitRequest,
+    PostprocessRequest,
+    TextureRequest,
+    Variant,
+)
 from .models import manager
 
 app = FastAPI(
@@ -63,6 +71,7 @@ class ImageResponse(BaseModel):
     guidance_scale: float
     seconds: float
     image_base64: Optional[str] = None
+    warnings: list[str] = Field(default_factory=list)
 
 
 class AudioRequest(BaseModel):
@@ -101,6 +110,14 @@ def models():
                 "Lykon/dreamshaper-xl-1-0",
             ],
         },
+        "graphics": {
+            "endpoints": ["/v1/portraits/generate", "/v1/textures/generate", "/v1/images/postprocess"],
+            "sdxl_vae": settings.sdxl_vae,
+            "ip_adapter": f"{settings.ip_adapter_repo}/{settings.ip_adapter_subfolder}/{settings.ip_adapter_weight}",
+            "t2i_adapter": settings.t2i_adapter,
+            "structure_templates": ["bricks", "flagstones", "planks"],
+            "reference_licenses": ["cc0", "public-domain", "own", "cc-by"],
+        },
         "audio": {
             "default": settings.audio_model,
             "loaded": manager.status()["audio_model_loaded"],
@@ -127,23 +144,27 @@ def generate_image(req: ImageRequest):
     if not prompt:
         raise HTTPException(status_code=400, detail="prompt is required")
 
+    from .graphics import runner
+
     seed = req.seed if req.seed is not None else secrets.randbelow(2**31 - 1)
     started = time.time()
     try:
-        import torch
-
         loaded = manager.get_image(req.model)
-        generator = torch.Generator(device=manager.status()["device"]).manual_seed(seed)
-        result = loaded.pipe(
-            prompt=prompt,
-            negative_prompt=req.negative_prompt,
-            width=req.width,
-            height=req.height,
-            num_inference_steps=req.steps,
-            guidance_scale=req.guidance_scale,
-            generator=generator,
+        out = runner.run(
+            manager,
+            loaded,
+            runner.Spec(
+                prompt=prompt,
+                negative=req.negative_prompt,
+                width=req.width,
+                height=req.height,
+                steps=req.steps,
+                guidance=req.guidance_scale,
+                seeds=[seed],
+            ),
+            manager.status()["device"],
         )
-        image = result.images[0]
+        image = out.images[0]
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"image generation failed: {e}") from e
 
@@ -173,6 +194,7 @@ def generate_image(req: ImageRequest):
         guidance_scale=req.guidance_scale,
         seconds=round(time.time() - started, 2),
         image_base64=b64,
+        warnings=out.warnings,
     )
 
 
@@ -302,7 +324,7 @@ def postprocess_image(req: PostprocessRequest):
 
     rec = recipe.build(
         "/v1/images/postprocess",
-        req.model_dump(exclude={"image_base64", "return_base64"}),
+        recipe.scrub(req.model_dump(exclude={"return_base64"})),
         {"image_sha256": recipe.sha256(raw), "image_size": list(img.size)},
     )
     recipe.write(path.with_suffix(".recipe.json"), rec)
@@ -321,6 +343,159 @@ def postprocess_image(req: PostprocessRequest):
         recipe=rec,
         seconds=round(time.time() - started, 3),
     )
+
+
+def _references(req) -> tuple[list, list[dict], list[str]]:
+    """Decode style references -> (runner refs, recipe records, attributions)."""
+    from .graphics import recipe, runner
+
+    if req.style is None:
+        return [], [], []
+    refs, records, attributions = [], [], []
+    for i, r in enumerate(req.style.references):
+        img, raw = _decode_image(r.image_base64)
+        sha = recipe.sha256(raw)
+        refs.append(runner.Reference(image=img, sha256=sha, weight=r.weight))
+        records.append({
+            "sha256": sha, "license": r.license, "source_url": r.source_url,
+            "author": r.author, "title": r.title, "weight": r.weight, "size": list(img.size),
+        })
+        if r.license == "cc-by":
+            attributions.append(f'"{r.title or "Untitled"}" by {r.author}, {r.source_url}, licensed CC BY')
+    return refs, records, attributions
+
+
+def _structure(req) -> tuple[Optional[object], Optional[dict]]:
+    from .graphics import recipe, templates
+
+    s = getattr(req, "structure", None)
+    if s is None or not s.active:
+        return None, None
+    if s.template_base64:
+        img, raw = _decode_image(s.template_base64)
+        return img, {"template_sha256": recipe.sha256(raw)}
+    img = templates.render(
+        s.template, req.width, req.height, rows=s.rows, cols=s.cols, jitter=s.jitter, seed=s.template_seed
+    )
+    return img, {"template": s.template}
+
+
+def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, tileable: bool, crop: str):
+    from .graphics import postprocess, recipe, runner
+    from .graphics.tiling import seam_preview
+
+    started = time.time()
+    # Validate the post block before spending GPU time on it.
+    try:
+        postprocess.load_palette(req.post)
+        postprocess.check_size(req.post, (req.width, req.height), tileable, crop)
+    except postprocess.PostprocessError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+    refs, ref_records, attributions = _references(req)
+    structure_img, structure_record = _structure(req)
+    base_seed = req.seed if req.seed is not None else secrets.randbelow(2**31 - 1 - req.count)
+    seeds = [base_seed + i for i in range(req.count)]
+    negative = default_negative if req.negative_prompt is None else req.negative_prompt
+
+    try:
+        loaded = manager.get_image(req.model)
+        out = runner.run(
+            manager,
+            loaded,
+            runner.Spec(
+                prompt=req.prompt.strip(),
+                negative=negative,
+                width=req.width,
+                height=req.height,
+                steps=req.steps,
+                guidance=req.guidance_scale,
+                seeds=seeds,
+                references=refs,
+                style_scale=req.style.scale if req.style else 0.0,
+                style_mode=req.style.mode if req.style else "style",
+                structure=structure_img,
+                structure_strength=req.structure.strength if structure_img is not None else 0.0,
+                tileable=tileable,
+            ),
+            manager.status()["device"],
+        )
+    except runner.RunnerError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"{kind} generation failed: {e}") from e
+
+    out_dir = settings.output_dir / f"{kind}s"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = _safe_stem(req.name, kind)
+    if not req.name and (out_dir / f"{stem}-0.png").exists():
+        stem = f"{stem}-{secrets.token_hex(2)}"
+
+    variants = []
+    for i, (seed, master) in enumerate(zip(seeds, out.images)):
+        try:
+            result = postprocess.run(master, req.post, tileable=tileable, crop=crop)
+        except postprocess.PostprocessError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        path = out_dir / f"{stem}-{i}.png"
+        master_path = out_dir / f"{stem}-{i}.master.png"
+        master.save(master_path)
+        result.image.save(path)
+        variants.append(Variant(
+            seed=seed,
+            path=str(path),
+            master_path=str(master_path),
+            image_base64=_png_b64(result.image) if req.return_base64 else None,
+            master_base64=_png_b64(master) if req.return_base64 and req.return_master else None,
+            seam_preview_base64=(
+                _png_b64(seam_preview(result.image))
+                if getattr(req, "seam_preview", False) and req.return_base64 else None
+            ),
+            width=result.image.width,
+            height=result.image.height,
+            colors_used=result.colors_used,
+        ))
+
+    models_used = {"base": loaded.model_id}
+    if out.used_ip_adapter:
+        models_used["ip_adapter"] = f"{settings.ip_adapter_repo}/{settings.ip_adapter_subfolder}/{settings.ip_adapter_weight}"
+    if out.used_t2i_adapter:
+        models_used["t2i_adapter"] = settings.t2i_adapter
+    rec = recipe.build(
+        endpoint,
+        recipe.scrub(req.model_dump(exclude={"return_base64", "return_master"})),
+        {
+            "seeds": seeds,
+            "negative_prompt_used": negative,
+            "models": models_used,
+            "references": ref_records,
+            "structure": structure_record,
+            "prompt_tokens": out.prompt_tokens,
+            "prompt_chunks": out.prompt_chunks,
+        },
+    )
+    recipe.write(out_dir / f"{stem}.recipe.json", rec)
+
+    return GraphicsResponse(
+        ok=True,
+        variants=variants,
+        recipe=rec,
+        seconds=round(time.time() - started, 2),
+        warnings=out.warnings,
+        attributions=attributions,
+    )
+
+
+@app.post("/v1/portraits/generate", response_model=GraphicsResponse)
+@serialized
+def generate_portrait(req: PortraitRequest):
+    return _generate_graphics(req, "/v1/portraits/generate", "portrait", PORTRAIT_NEGATIVE, False, req.crop)
+
+
+@app.post("/v1/textures/generate", response_model=GraphicsResponse)
+@serialized
+def generate_texture(req: TextureRequest):
+    return _generate_graphics(req, "/v1/textures/generate", "texture", TEXTURE_NEGATIVE, req.tileable, "none")
 
 
 @app.post("/v1/admin/unload")

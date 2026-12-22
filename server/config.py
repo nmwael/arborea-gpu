@@ -23,6 +23,17 @@ class Settings:
     image_cpu_offload: bool = _env("VGI_IMAGE_CPU_OFFLOAD", "0") in ("1", "true", "True")
     audio_model: str = _env("VGI_AUDIO_MODEL", "facebook/musicgen-small")
 
+    # fp16-safe SDXL VAE (no fp32 upcast on decode). Set to "none" to keep the stock VAE.
+    sdxl_vae: str = _env("VGI_SDXL_VAE", "madebyollin/sdxl-vae-fp16-fix")
+
+    # Graphics adapters (SDXL). ViT-H IP-Adapter: its encoder is ~1/3 the size of ViT-bigG.
+    ip_adapter_repo: str = _env("VGI_IP_ADAPTER_REPO", "h94/IP-Adapter")
+    ip_adapter_subfolder: str = _env("VGI_IP_ADAPTER_SUBFOLDER", "sdxl_models")
+    ip_adapter_weight: str = _env("VGI_IP_ADAPTER_WEIGHT", "ip-adapter-plus_sdxl_vit-h.safetensors")
+    ip_adapter_encoder: str = _env("VGI_IP_ADAPTER_ENCODER", "models/image_encoder")
+    t2i_adapter: str = _env("VGI_T2I_ADAPTER", "TencentARC/t2i-adapter-canny-sdxl-1.0")
+    t2i_adapter_variant: str = _env("VGI_T2I_ADAPTER_VARIANT", "fp16")
+
     root: Path = Path(_env("VGI_ROOT", str(Path(__file__).resolve().parents[1])))
     hf_home: Path = Path(_env("VGI_HF_HOME", str(Path(__file__).resolve().parents[1] / "models")))
     output_dir: Path = Path(_env("VGI_OUTPUT_DIR", str(Path(__file__).resolve().parents[1] / "outputs")))
@@ -47,4 +58,6 @@ os.environ["TRANSFORMERS_CACHE"] = str(settings.hf_home / "transformers")
 settings.output_dir.mkdir(parents=True, exist_ok=True)
 (settings.output_dir / "images").mkdir(parents=True, exist_ok=True)
 (settings.output_dir / "audio").mkdir(parents=True, exist_ok=True)
+for _sub in ("portraits", "textures", "postprocess"):
+    (settings.output_dir / _sub).mkdir(parents=True, exist_ok=True)
 settings.hf_home.mkdir(parents=True, exist_ok=True)

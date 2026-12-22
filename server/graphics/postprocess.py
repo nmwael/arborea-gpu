@@ -27,6 +27,30 @@ def load_palette(post: PostOptions) -> Optional[np.ndarray]:
     return None
 
 
+# Floyd-Steinberg is a sequential per-pixel loop in Python (~4 s at 512x512).
+# It's meant for final game-size images; bigger ones should use bayer.
+FS_MAX_PIXELS = 512 * 512
+
+
+def check_size(post: PostOptions, source: tuple[int, int], tileable: bool, crop: str) -> None:
+    """Fail fast on a post block that can't apply to a ``source``-sized image."""
+    w, h = source
+    if crop == "bust":
+        w = h = min(w, h)
+    final = (int(post.size[0]), int(post.size[1])) if post.size is not None else (w, h)
+    if final[0] > w or final[1] > h:
+        raise PostprocessError(f"size {final} is larger than the image ({w}, {h})")
+    if tileable and post.size is not None and (w % final[0] or h % final[1]):
+        raise PostprocessError(
+            f"tileable downscale needs an integer factor: ({w}, {h}) is not a multiple of {final}"
+        )
+    if post.dither == "fs" and final[0] * final[1] > FS_MAX_PIXELS:
+        raise PostprocessError(
+            f"fs dither is limited to {FS_MAX_PIXELS} pixels (got {final[0]}x{final[1]}); "
+            "downscale first or use bayer4/bayer8"
+        )
+
+
 @dataclass
 class Result:
     image: Image.Image
@@ -38,16 +62,9 @@ def run(img: Image.Image, post: PostOptions, tileable: bool = False, crop: str =
     if crop == "bust":
         img = bust_crop(img)
 
+    check_size(post, img.size, tileable, "none")
     if post.size is not None:
-        size = (int(post.size[0]), int(post.size[1]))
-        w, h = img.size
-        if size[0] > w or size[1] > h:
-            raise PostprocessError(f"size {size} is larger than the image {img.size}")
-        if tileable and (w % size[0] or h % size[1]):
-            raise PostprocessError(
-                f"tileable downscale needs an integer factor: {img.size} is not a multiple of {size}"
-            )
-        img = downscale(img, size, post.resample, tileable)
+        img = downscale(img, (int(post.size[0]), int(post.size[1])), post.resample, tileable)
 
     arr = np.asarray(img).copy()
     rgb, alpha = arr[..., :3], arr[..., 3]

@@ -1,3 +1,4 @@
 @echo off
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$p = Get-NetTCPConnection -LocalPort 8188 -State Listen -ErrorAction SilentlyContinue; if (-not $p) { $root='E:\visualgpuinferance'; $env:VGI_ROOT=$root; $env:VGI_HF_HOME=Join-Path $root 'models'; $env:VGI_OUTPUT_DIR=Join-Path $root 'outputs'; $env:VGI_HOST='0.0.0.0'; $env:VGI_PORT='8188'; $env:VGI_ALLOW_NONLOCAL='1'; $env:VGI_DEVICE='cuda'; $env:VGI_IMAGE_VARIANT=''; $env:VGI_IMAGE_CPU_OFFLOAD='0'; $env:VGI_KEEP_ONE_LOADED='0'; $env:HF_HUB_DISABLE_SYMLINKS='1'; Start-Process -FilePath (Join-Path $root '.venv\Scripts\python.exe') -ArgumentList '-m','server.main' -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput (Join-Path $root 'server.log') -RedirectStandardError (Join-Path $root 'server.err.log') }"
+rem Starts the server supervisor hidden; it restarts the server after a crash.
+rem Exits at once if a supervisor is already running (named mutex).
+start "" /min powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "E:\visualgpuinferance\scripts\supervise-server.ps1"

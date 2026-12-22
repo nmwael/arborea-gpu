@@ -1,6 +1,6 @@
 # Graphics endpoints — design
 
-Status: proposed (2026-12-22). Nothing here is implemented yet.
+Status: implemented (2026-12-22). See "As built" at the end for where the build differs from this design.
 
 ## Scope rule
 
@@ -230,11 +230,8 @@ New dependency: `numpy`, which already comes with torch, so nothing changes in p
 
 ## Rollout
 
-1. **Post-process core (CPU, no model risk).** `palette.py`, `resample.py`, `/v1/images/postprocess`, plus tests. Done when an existing portrait master posted with `arborea.gpl` comes back using only palette colours.
-2. **Textures, tiling only.** `tiling.py` and `/v1/textures/generate` without structure or style. Check the seams with `seam_preview` at 1024² and at 64².
-3. **Structure guides.** `templates.py` plus the T2I-Adapter. Tune `strength` between 0.4 and 0.6 so the mortar lines follow the grid without looking stamped.
-4. **Style lock.** IP-Adapter style-only mode on both endpoints.
-5. **`/v1/portraits/generate`.** Bust crop plus post. Update the README and `OPENCODE-INTEGRATION.md` with the new contract.
+All five steps are implemented: post-process core, seamless textures, structure guides, style lock, and
+the portrait endpoint. `scripts/gpu_smoke.py` exercises them end to end on the GPU.
 
 ## Example client flow: a first texture set
 
@@ -244,3 +241,33 @@ How a client is expected to use the API. The client owns every step outside the 
 2. Call `textures/generate` with `count: 8`, `structure.template: bricks` and the client palette at `size: [64,64]`. Pick one variant, and send its master as a `style.references` entry with `license: own` on every later call.
 3. Generate the set with the same structure parameters and style reference, so the modular variants line up: wall A, wall B (same `bricks` params), floor (`flagstones`), ceiling (`planks`), and a door (`tileable: false`, `planks`).
 4. Keep each final, its master and its `recipe.json`, so any asset can be reproduced later.
+
+## As built
+
+Differences from the design above, and what was learned while building it:
+
+- **Shared runner.** Every image endpoint, including the original `/v1/images/generate`, goes through
+  `server/graphics/runner.py`. Once the IP-Adapter is loaded, the UNet requires image embeds on every
+  call, so requests without a style pass cached neutral embeds at scale 0.
+- **Long prompts.** SDXL prompts are encoded in 75-token chunks (up to 4, i.e. 300 tokens) by both
+  text encoders and concatenated, instead of being silently cut at 77 tokens. Beyond 300 tokens the
+  response carries a warning. Responses report `prompt_tokens` and `prompt_chunks` in the recipe.
+- **fp16-safe VAE.** The stock SDXL VAE is upcast to fp32 for every decode. A full 1024^2 decode (needed
+  for seamless tiles, because VAE tiling breaks the wrap) then peaked at 11.7 GB of 12. The loader swaps
+  in `madebyollin/sdxl-vae-fp16-fix` (`VGI_SDXL_VAE`, `none` to disable).
+- **No attention slicing.** PyTorch SDPA is already memory-efficient. Slicing also broke
+  `load_ip_adapter` (it re-instantiates `SlicedAttnProcessor` without arguments) and would make seeded
+  output differ before and after the adapter loads.
+- **IP-Adapter encoder.** The ViT-H image encoder is registered by the server, streamed to VRAM in fp16.
+  diffusers' own path materializes it in fp32 in CPU RAM first, which exceeded the Windows commit limit
+  with SDXL loaded.
+- **Floyd-Steinberg** is a per-pixel Python loop. `dither_strength` scales the diffused error, and the
+  final image is capped at 512x512 (422 above that); use Bayer for larger images. It wraps left/right
+  when tileable; vertical wrap isn't possible in one pass.
+- **Templates.** `bricks` rounds `rows` up to an even number so the running bond wraps vertically.
+  `template_seed` makes jittered layouts reproducible.
+- **Defaults.** `count` defaults to 1, `return_base64` to true, `return_master` to false. Default negative
+  prompts are generic per endpoint (texture-ness, portrait framing) and can be replaced, or disabled with
+  `""`.
+- **Supervisor.** `scripts/supervise-server.ps1` restarts the server after a crash; the Startup entry
+  runs it.

@@ -9,3 +9,4 @@ smoke*.json
 smoke*.txt
 image-smoke.*
 audio-smoke.*
+*.log.1

@@ -8,7 +8,10 @@ Local GPU inference server for image and audio generation, built for use with Op
 
 ## What it provides
 
-- `POST /v1/images/generate` — generate images (portraits, concept art, sprites/textures)
+- `POST /v1/images/generate` — generate a single image from a prompt (general purpose)
+- `POST /v1/portraits/generate` — portraits: bust crop, downscale, palette lock, style references
+- `POST /v1/textures/generate` — seamless textures: tiling, structure guides, palette lock, style references
+- `POST /v1/images/postprocess` — crop/downscale/palette-quantize an existing image (CPU only)
 - `POST /v1/audio/generate` — generate audio/music/SFX (MusicGen)
 - `GET /health` — health + loaded models
 - `GET /v1/models` — configured models
@@ -133,7 +136,12 @@ Returns JSON with `path` (saved WAV on the host), `model`, `duration`, `sample_r
 Override via environment variables:
 
 - `VGI_IMAGE_MODEL` — HF model id for images
-- `VGI_IMAGE_VARIANT` — HF weight variant for images (default `fp16`; set to empty to use full-precision weights)
+- `VGI_IMAGE_VARIANT` — HF weight variant for images. Default empty: try `fp16`, fall back to the default
+  weights for models without an fp16 variant. Loading SDXL's fp32 weights crashes natively on Windows.
+- `VGI_SDXL_VAE` — fp16-safe SDXL VAE (default `madebyollin/sdxl-vae-fp16-fix`; `none` keeps the stock VAE,
+  which decodes in fp32 and nearly doubles decode VRAM)
+- `VGI_IP_ADAPTER_*`, `VGI_T2I_ADAPTER` — adapter repos/weights (defaults: `h94/IP-Adapter` ViT-H SDXL plus,
+  `TencentARC/t2i-adapter-canny-sdxl-1.0`); downloaded on first use
 - `VGI_IMAGE_CPU_OFFLOAD` — default `0`; weights stream directly to GPU. CPU offload is unstable on Windows and can crash during VAE decode.
 - `VGI_AUDIO_MODEL` — HF model id for audio
 - `VGI_KEEP_ONE_LOADED` — default `0`; keep both default fp16 pipelines resident. Pipeline reloads are unstable on Windows; set to `1` only with larger models.
@@ -147,28 +155,61 @@ Container clients also use:
 - `VGI_IMAGE_URL` — image endpoint (falls back to legacy `VGI_API_URL`)
 - `VGI_AUDIO_URL` — audio endpoint
 
-## Arborea portrait workflow
+## Graphics endpoints
 
-The Arborea repo (`https://github.com/nmwael/arborea`) has 40 companion characters with portrait briefs in
-`docs/lore/characters/**/<slug>.md` and a style template in `docs/assets/ai-portraits.md`.
+Full contract and design: [GRAPHICS-ENDPOINTS.md](GRAPHICS-ENDPOINTS.md). In short:
 
-Example (from this machine, with the server running):
+- **Portraits** (`/v1/portraits/generate`) render an SDXL master (default 896x1152), crop a square bust,
+  then downscale and lock to a palette you send (`post.palette` hex list or `post.palette_gpl` GIMP text).
+- **Textures** (`/v1/textures/generate`) render seamless 1024x1024 masters (circular padding), optionally
+  guided by a generated `bricks` / `flagstones` / `planks` edge map (T2I-Adapter), and downscale with
+  wrap-around filtering so the final tile still tiles.
+- **Style references** (`style.references`, both endpoints) lock look and palette via IP-Adapter. Each
+  reference must declare `license` (`cc0`, `public-domain`, `own`, `cc-by`) and, unless `own`, a
+  `source_url`; everything is written to the output's `recipe.json`.
+- **Long prompts** are encoded in 75-token chunks on SDXL instead of being cut at CLIP's 77 tokens.
+- Every call writes `<name>-<i>.png`, `<name>-<i>.master.png` and `<name>.recipe.json` under
+  `outputs/portraits/` or `outputs/textures/`, and returns them as base64 by default.
+
+The server holds no game-specific presets: clients send prompt, palette and references with each request.
+
+CLI client (stdlib only, works inside a container):
 
 ```powershell
-cd E:\visualgpuinferance
-.\.venv\Scripts\Activate.ps1
-python scripts\generate_portrait.py --name brannoc-tull --prompt "Painterly dark-fantasy RPG companion portrait bust, broad weathered tide-gauge keeper, short wind-flattened hair, salt-bleached eyebrows, heavy sea coat, brass tide-needle pinned at the throat, three-quarter view listening off-frame, sea-fog dark background, dramatic chiaroscuro upper-left light, rich saturated 256-colour palette, highly detailed face, original character design, no text, no watermark"
+python scripts\generate_graphics.py portrait --prompt-file brief.txt --palette-gpl palette.gpl `
+  --size 64 --dither fs --strength 0.35 --count 4 --out-dir out\portraits
+
+python scripts\generate_graphics.py texture --prompt "flat front-on seamless game texture, slate block wall" `
+  --template bricks --rows 6 --cols 4 --palette-gpl palette.gpl --size 64 --dither bayer4 `
+  --reference "golden.png|own" --seam-preview --out-dir out\textures
 ```
 
-This saves a 1024x1024 (or configured) source image to `outputs/images/`. Downscale/quantize for the game with ImageMagick:
+## Keeping the server running
+
+`install-autostart.ps1` installs a Startup entry that runs `scripts\supervise-server.ps1`. The supervisor
+starts the server, restarts it after a crash (backing off from 5 s to 120 s while it keeps crashing), keeps
+the previous crash's stderr as `server.err.log.1`, and logs to `supervisor.log`. Re-run
+`install-autostart.ps1` after changing `autostart-vgi.cmd`.
+
+## Tests
 
 ```powershell
-magick outputs\images\brannoc-tull.png -resize 256x256 -colors 256 outputs\images\brannoc-tull-256.png
+pip install -r requirements-dev.txt
+python -m pytest tests            # CPU only, no models needed
+python scripts\gpu_smoke.py       # end-to-end against a running server (uses the GPU)
 ```
+
+`gpu_smoke.py` checks long-prompt chunking, seed reproducibility, an `own` style reference, a tileable
+brick texture's seam, and that `/v1/images/generate` still works with the IP-Adapter resident.
 
 ## Notes
 
 - First run downloads models (several GB). They are cached under `models/`.
 - RTX 5070 is sm_120 (Blackwell); use a CUDA 12.8 PyTorch build.
-- The server loads models lazily on first request to keep idle VRAM low.
+- The server loads models lazily on first request to keep idle VRAM low. The IP-Adapter (~1.3 GB VRAM)
+  and T2I-Adapter (~0.2 GB) load on the first request that uses them and stay resident.
+- SDXL with both adapters needs most of the 12 GB. A game or other GPU app holding VRAM pushes the driver
+  into shared system memory (3-4x slower) or causes CUDA out-of-memory errors.
+- Windows commit limit: with a small page file and other heavy apps open, loading weights can fail with
+  "The paging file is too small" or crash natively. A larger page file (e.g. 16-32 GB) avoids this.
 - This is a local-only dev server (binds to 127.0.0.1). Do not expose it publicly without auth.

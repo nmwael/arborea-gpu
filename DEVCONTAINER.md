@@ -1,4 +1,4 @@
-# Using the GPU API from the Arborea devcontainer
+﻿# Using the GPU API from the Arborea devcontainer
 
 The GPU API runs on the Windows host at `E:\visualgpuinferance` and listens on
 port `8188`. From a Docker/Podman devcontainer, reach it via
@@ -35,18 +35,21 @@ From inside the devcontainer:
 curl -s http://host.docker.internal:8188/health | python3 -m json.tool
 ```
 
-## Generate a portrait
+## Generate a portrait or texture
+
+The client builds the prompt and sends its own palette; the server only renders and post-processes.
 
 ```bash
 cd /workspaces/arborea
-python3 /opt/arborea-gpu/scripts/arborea_portrait.py \
-  --repo /workspaces/arborea \
-  --character saltwatch/brannoc-tull \
-  --out art/generated/portraits/brannoc-tull.png
+python3 /path/to/arborea-gpu/scripts/generate_graphics.py portrait \
+  --prompt-file /tmp/brannoc-tull.txt \
+  --palette-gpl art/palette/arborea.gpl --size 64 --dither fs --strength 0.35 \
+  --count 4 --name brannoc-tull --master --out-dir art/generated/portraits
 ```
 
-If `/opt/arborea-gpu` is not mounted, copy the `scripts/` folder from this repo
-into the devcontainer workspace (or call the API directly with `curl`).
+`generate_graphics.py` only needs the Python standard library, so it can be copied into the
+container. Set `VGI_API_BASE=http://host.docker.internal:8188`. See `GRAPHICS-ENDPOINTS.md` for the
+full request format, including textures and style references.
 
 ## Generate audio
 
