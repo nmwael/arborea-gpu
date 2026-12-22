@@ -1,6 +1,6 @@
 ﻿# Using the GPU API from the Arborea devcontainer
 
-The GPU API runs on the Windows host at `E:\visualgpuinferance` and listens on
+The GPU API runs on the Windows host at `E:\arborea-gpu` and listens on
 port `8188`. From a Docker/Podman devcontainer, reach it via
 `host.docker.internal`.
 

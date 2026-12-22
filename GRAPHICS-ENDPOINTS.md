@@ -166,7 +166,7 @@ Use it to re-quantize existing art without regenerating it. For example, the 40 
   "variants": [
     {
       "seed": 1234,
-      "path": "E:\\visualgpuinferance\\outputs\\textures\\saltwatch-wall-stone-0.png",
+      "path": "E:\\arborea-gpu\\outputs\\textures\\saltwatch-wall-stone-0.png",
       "master_path": "...-0.master.png",
       "image_base64": "<final png>",
       "master_base64": null,

@@ -4,7 +4,7 @@ This machine now has a local GPU inference API that complements `arborea`.
 
 - **Arborea repo (local clone for reference):** `C:\Users\ninom\AppData\Local\Temp\opencode\arborea`
 - **Arborea remote:** https://github.com/nmwael/arborea
-- **Inference server:** `E:\visualgpuinferance` (this folder), API at `http://127.0.0.1:8188`
+- **Inference server:** `E:\arborea-gpu` (this folder), API at `http://127.0.0.1:8188`
 
 ## How this fits Arborea
 
@@ -22,16 +22,16 @@ This API is plain HTTP, so you can call it from OpenCode terminal commands or sc
 
 ```powershell
 # 1) start the server (once)
-cd E:\visualgpuinferance
+cd E:\arborea-gpu
 .\.venv\Scripts\Activate.ps1
 python -m server.main
 
 # 2) generate a portrait (from another terminal / OpenCode shell)
-python E:\visualgpuinferance\scripts\generate_portrait.py --name brannoc-tull --prompt "<prompt from arborea character file + style template>"
+python E:\arborea-gpu\scripts\generate_portrait.py --name brannoc-tull --prompt "<prompt from arborea character file + style template>"
 
 # 3) generate audio
-python E:\visualgpuinferance\scripts\generate_audio.py --name saltwatch-ambience --duration 10 --loop --format ogg --prompt "dark ambient coastal dungeon drone, low bell, distant tide"
-python E:\visualgpuinferance\scripts\generate_audio.py --engine sfx --name door-creak --duration 3 --prompt "heavy wooden door creaking open, stone dungeon"
+python E:\arborea-gpu\scripts\generate_audio.py --name saltwatch-ambience --duration 10 --loop --format ogg --prompt "dark ambient coastal dungeon drone, low bell, distant tide"
+python E:\arborea-gpu\scripts\generate_audio.py --engine sfx --name door-creak --duration 3 --prompt "heavy wooden door creaking open, stone dungeon"
 ```
 
 ## Endpoints
@@ -58,6 +58,6 @@ You can swap models per-request via `model` or globally via `VGI_IMAGE_MODEL` / 
 
 ## Notes
 
-- First run downloads models into `E:\visualgpuinferance\models` (large).
+- First run downloads models into `E:\arborea-gpu\models` (large).
 - The server lazy-loads models and keeps both default fp16 pipelines loaded to avoid unstable reloads on Windows. Change `VGI_KEEP_ONE_LOADED=1` only if you switch to larger models.
 - Bind is localhost-only by default.

@@ -3,7 +3,7 @@
 Local GPU inference server for image and audio generation, built for use with OpenCode and the Arborea project.
 
 - **GPU target:** NVIDIA RTX 5070 (12 GB)
-- **Install root:** `E:\visualgpuinferance`
+- **Install root:** `E:\arborea-gpu`
 - **API:** FastAPI on `http://127.0.0.1:8188` (default)
 
 ## What it provides
@@ -23,7 +23,7 @@ Outputs are saved to `outputs/` and also returned as file paths.
 ## Setup (Windows / PowerShell)
 
 ```powershell
-cd E:\visualgpuinferance
+cd E:\arborea-gpu
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
@@ -40,7 +40,7 @@ pip install -r requirements.txt
 ## Run
 
 ```powershell
-cd E:\visualgpuinferance
+cd E:\arborea-gpu
 .\.venv\Scripts\Activate.ps1
 python -m server.main
 # or
@@ -55,7 +55,7 @@ To make the API reachable from inside the Arborea devcontainer as
 `http://host.docker.internal:8188`, bind to all host interfaces:
 
 ```powershell
-cd E:\visualgpuinferance
+cd E:\arborea-gpu
 .\start-server-devcontainer.ps1
 ```
 
@@ -177,7 +177,7 @@ Override via environment variables:
 - `VGI_SFX_MODEL` — HF model id for the sfx engine (default `stabilityai/stable-audio-open-1.0`)
 - `HF_TOKEN` — Hugging Face token for gated models (the supervisor passes on the user environment)
 - `VGI_KEEP_ONE_LOADED` — default `0`; keep both default fp16 pipelines resident. Pipeline reloads are unstable on Windows; set to `1` only with larger models.
-- `VGI_HF_HOME` — model cache (default: `E:\visualgpuinferance\models`)
+- `VGI_HF_HOME` — model cache (default: `E:\arborea-gpu\models`)
 - `VGI_DEVICE` — `cuda` (default) or `cpu`
 - `VGI_HOST` / `VGI_PORT` — bind address (default `127.0.0.1:8188`)
 

@@ -22,14 +22,14 @@ to know what Arborea *is*, it belongs in Arborea's client scripts (`.devcontaine
 ## 2. Setup
 
 ```powershell
-cd E:\visualgpuinferance
+cd E:\arborea-gpu
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128   # needed for sm_120
 pip install -r requirements.txt -r requirements-dev.txt
 ```
 
-- Models download on first use to `E:\visualgpuinferance\models` (`VGI_HF_HOME`). Budget about 30 GB.
+- Models download on first use to `E:\arborea-gpu\models` (`VGI_HF_HOME`). Budget about 30 GB.
 - **Hugging Face token:** Stable Audio Open (SFX) is gated. Accept the licence at
   https://huggingface.co/stabilityai/stable-audio-open-1.0. Then set a User environment variable `HF_TOKEN`.
   A fine-grained token needs "read access to public gated repos". Never commit or print the token.
