@@ -58,11 +58,26 @@ def test_portrait_bust_post_and_recipe(stub):
     spec = stub[0]
     assert (spec.width, spec.height, spec.tileable) == (896, 1152, False)
     assert "plinth" in spec.negative  # endpoint default negative
+    assert spec.prompt.startswith("solo, single character") and "a keeper" in spec.prompt
+    assert "character sheet" in spec.negative and "multiple views" in spec.negative
     v = body["variants"][0]
     assert Image.open(v["path"]).size == (64, 64)
     assert Image.open(io.BytesIO(base64.b64decode(v["master_base64"]))).size == (896, 1152)
     rec = json.loads((Path(v["path"]).parent / "keeper.recipe.json").read_text(encoding="utf-8"))
     assert rec["inputs"]["seeds"] == [5, 6] and rec["endpoint"] == "/v1/portraits/generate"
+
+
+def test_portrait_single_subject_guard(stub):
+    # A client negative, even '', keeps the guard; single_subject=false drops it.
+    for neg in ("sunglasses", ""):
+        client.post("/v1/portraits/generate", json={"prompt": "a keeper", "negative_prompt": neg})
+    off = client.post("/v1/portraits/generate", json={"prompt": "a keeper", "single_subject": False})
+    assert off.status_code == 200, off.text
+    custom, empty, plain = stub
+    assert "character sheet" in custom.negative and custom.negative.endswith("sunglasses")
+    assert "character sheet" in empty.negative and "plinth" not in empty.negative
+    assert plain.prompt == "a keeper" and "character sheet" not in plain.negative
+    assert off.json()["recipe"]["inputs"]["prompt_used"] == "a keeper"
 
 
 def test_texture_structure_style_licence_and_attribution(stub):

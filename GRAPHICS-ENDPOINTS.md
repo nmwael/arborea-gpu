@@ -139,6 +139,7 @@ Default texture negative prompt (server-side and generic, because it describes t
   "negative_prompt": "string|null",
   "style": { ... },                   // e.g. the approved Wayfarer master as the reference
   "crop": "bust",                     // bust (square around the upper third) | none
+  "single_subject": true,             // one figure per image (see below)
   "post": { "size": [64, 64], "palette_gpl": "...", "dither": "fs" },
   "width": 896, "height": 1152,       // SDXL-native 3:4 bucket (better than 768x1024)
   "steps": 30, "guidance_scale": 6.5,
@@ -147,6 +148,8 @@ Default texture negative prompt (server-side and generic, because it describes t
   "return_base64": true, "return_master": true
 }
 ```
+
+`single_subject` (default true) guards against character sheets. Long briefs with pose, silhouette and palette bullets read to SDXL like a model sheet, and it paints several views of the character on one canvas. The guard prefixes the prompt with `solo, single character, one person, single portrait, ` and puts `character sheet, model sheet, turnaround, multiple views, collage, grid, two people, multiple heads, …` in front of the negative prompt. It applies whatever `negative_prompt` the client sends, including `""`. The recipe records both `prompt_used` and `negative_prompt_used`. Send `false` for deliberate group shots.
 
 `crop: bust` is a fixed geometric crop: a square of full width, anchored 8% from the top. It needs no face detector. Clients that want a different crop send `none` and do it themselves, or call `/v1/images/postprocess`.
 

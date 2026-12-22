@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, model_validator
 from .config import settings
 from .graphics.schemas import (
     PORTRAIT_NEGATIVE,
+    single_subject,
     TEXTURE_NEGATIVE,
     GraphicsResponse,
     PaletteExtractRequest,
@@ -540,7 +541,8 @@ def _structure(req) -> tuple[Optional[object], Optional[dict]]:
     return img, {"template": s.template}
 
 
-def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, tileable: bool, crop: str):
+def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, tileable: bool, crop: str,
+                       guard=None):
     from .graphics import postprocess, recipe, retro, runner
     from .graphics.tiling import seam_preview
 
@@ -557,6 +559,9 @@ def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, til
     base_seed = req.seed if req.seed is not None else secrets.randbelow(2**31 - 1 - req.count)
     seeds = [base_seed + i for i in range(req.count)]
     negative = default_negative if req.negative_prompt is None else req.negative_prompt
+    prompt = req.prompt.strip()
+    if guard is not None:
+        prompt, negative = guard(prompt, negative)
 
     try:
         loaded = manager.get_image(req.model)
@@ -564,7 +569,7 @@ def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, til
             manager,
             loaded,
             runner.Spec(
-                prompt=req.prompt.strip(),
+                prompt=prompt,
                 negative=negative,
                 width=req.width,
                 height=req.height,
@@ -630,6 +635,7 @@ def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, til
         recipe.scrub(req.model_dump(exclude={"return_base64", "return_master"})),
         {
             "seeds": seeds,
+            "prompt_used": prompt,
             "negative_prompt_used": negative,
             "models": models_used,
             "references": ref_records,
@@ -655,7 +661,8 @@ def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, til
 @app.post("/v1/portraits/generate", response_model=GraphicsResponse)
 @serialized
 def generate_portrait(req: PortraitRequest):
-    return _generate_graphics(req, "/v1/portraits/generate", "portrait", PORTRAIT_NEGATIVE, False, req.crop)
+    return _generate_graphics(req, "/v1/portraits/generate", "portrait", PORTRAIT_NEGATIVE, False, req.crop,
+                              guard=single_subject if req.single_subject else None)
 
 
 @app.post("/v1/textures/generate", response_model=GraphicsResponse)

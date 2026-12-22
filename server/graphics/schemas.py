@@ -91,6 +91,24 @@ PORTRAIT_NEGATIVE = (
     "statue, sculpture, bust on pedestal, plinth, frame, border, inset, panel, text, letters, numbers, "
     "watermark, signature, blurry, deformed face, extra fingers, lowres"
 )
+# Single-subject guard for portraits. SDXL reads long character briefs (pose,
+# silhouette, palette bullets) as a model sheet and paints several views of
+# the character on one canvas. The guard applies whatever negative the client
+# sends, including ''; switch it off with ``single_subject: false``.
+SINGLE_SUBJECT_PREFIX = "solo, single character, one person, single portrait, "
+SINGLE_SUBJECT_NEGATIVE = (
+    "character sheet, model sheet, turnaround, reference sheet, concept sheet, multiple views, "
+    "several views, multiple angles, collage, grid, comic panels, split screen, two people, group, "
+    "crowd, duplicate, clones, multiple heads, multiple faces"
+)
+
+
+def single_subject(prompt: str, negative: Optional[str]) -> tuple[str, str]:
+    """Prompt and negative with the single-subject guard applied. The prefix
+    goes first so it lands in the first 75-token chunk, which also feeds
+    SDXL's pooled embedding."""
+    neg = SINGLE_SUBJECT_NEGATIVE if not negative else f"{SINGLE_SUBJECT_NEGATIVE}, {negative}"
+    return SINGLE_SUBJECT_PREFIX + prompt, neg
 
 
 # Standard look for generated graphics: AGA-era (up to 256 colours from 24 bits),
@@ -168,6 +186,10 @@ class TextureRequest(_GenerateBase):
 
 class PortraitRequest(_GenerateBase):
     crop: Literal["bust", "none"] = "bust"
+    single_subject: bool = Field(
+        default=True,
+        description="Steer away from character sheets and multi-view collages: one figure per image.",
+    )
     width: int = Field(default=896, ge=256, le=1536)
     height: int = Field(default=1152, ge=256, le=1536)
     guidance_scale: float = Field(default=6.5, ge=0.0, le=20.0)
