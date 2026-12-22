@@ -11,7 +11,9 @@ from typing import Optional
 
 import numpy as np
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
 
 from .config import settings
 from .graphics.schemas import (
@@ -26,6 +28,8 @@ from .graphics.schemas import (
     Variant,
 )
 from .models import manager
+from .sound.post import STANDARD_AUDIO_POST, AudioPost
+from .sound.post import merge_standard as merge_audio_post
 
 app = FastAPI(
     title="Visual GPU Inference",
@@ -77,13 +81,48 @@ class ImageResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+def _standard_audio_post():
+    return AudioPost(**STANDARD_AUDIO_POST)
+
+
 class AudioRequest(BaseModel):
     prompt: str = Field(..., min_length=1, description="What to generate (music/sfx/ambience).")
-    duration: float = Field(default=8.0, gt=0.5, le=30.0, description="Seconds of audio (approx).")
+    engine: Literal["music", "sfx"] = Field(
+        default="music", description="music = MusicGen (VGI_AUDIO_MODEL); sfx = Stable Audio Open (VGI_SFX_MODEL)."
+    )
+    negative_prompt: Optional[str] = Field(default=None, description="sfx only; omit for the default.")
+    duration: float = Field(default=8.0, gt=0.5, le=47.0, description="Seconds (music up to 30, sfx up to 47).")
+    steps: int = Field(default=100, ge=10, le=250, description="sfx only: diffusion steps.")
     model: Optional[str] = Field(default=None, description="HF model id override.")
     name: Optional[str] = Field(default=None, description="Output file stem (no extension).")
     seed: Optional[int] = Field(default=None, description="Random seed; omit for random.")
-    return_base64: bool = Field(default=False, description="Include base64 WAV in response.")
+    post: Optional[AudioPost] = Field(
+        default_factory=_standard_audio_post,
+        description="Merged over STANDARD_AUDIO_POST (Amiga-era 8-bit, 22.05 kHz); null = raw master only.",
+    )
+    return_base64: bool = Field(default=False, description="Include the final file as base64.")
+    return_master: bool = Field(default=False, description="Also include the raw master WAV as base64.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _merge_post(cls, data):
+        if isinstance(data, dict) and "post" in data:
+            data = {**data, "post": merge_audio_post(data["post"])}
+        return data
+
+
+class AudioPostprocessRequest(BaseModel):
+    audio_base64: str = Field(..., min_length=1, description="WAV, FLAC or OGG.")
+    post: AudioPost = Field(default_factory=_standard_audio_post, description="Merged over STANDARD_AUDIO_POST.")
+    name: Optional[str] = None
+    return_base64: bool = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def _merge_post(cls, data):
+        if isinstance(data, dict) and data.get("post") is not None:
+            data = {**data, "post": merge_audio_post(data["post"])}
+        return data
 
 
 class AudioResponse(BaseModel):
@@ -95,6 +134,12 @@ class AudioResponse(BaseModel):
     seed: int
     seconds: float
     audio_base64: Optional[str] = None
+    format: str = "wav"
+    bits: int = 16
+    master_path: Optional[str] = None
+    master_base64: Optional[str] = None
+    loop_seam: Optional[float] = Field(default=None, description="~1 = continuous loop point (loop only).")
+    recipe: dict = Field(default_factory=dict)
 
 
 @app.get("/health")
@@ -124,6 +169,9 @@ def models():
         },
         "audio": {
             "default": settings.audio_model,
+            "sfx": settings.sfx_model,
+            "endpoints": ["/v1/audio/generate", "/v1/audio/postprocess"],
+            "standard_post": STANDARD_AUDIO_POST,
             "loaded": manager.status()["audio_model_loaded"],
             "suggested": [
                 "facebook/musicgen-small",
@@ -202,78 +250,142 @@ def generate_image(req: ImageRequest):
     )
 
 
+def _write_audio_outputs(stem: str, master, master_sr: int, post: Optional[AudioPost], seed: int):
+    """Save the 16-bit master and (if post) the processed file. Returns
+    (path, master_path, final_bytes, master_bytes, final_audio, final_sr, fmt, bits)."""
+    from .sound import post as audio_post
+
+    out_dir = settings.output_dir / "audio"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    master_bytes, _ = audio_post.encode(master, master_sr, "wav", 16)
+    master_path = out_dir / f"{stem}.master.wav"
+    master_path.write_bytes(master_bytes)
+    if post is None:
+        return master_path, master_path, master_bytes, master_bytes, master, master_sr, "wav", 16
+    final, sr = audio_post.process(master, master_sr, post, seed)
+    data, ext = audio_post.encode(final, sr, post.format, post.bits)
+    path = out_dir / f"{stem}.{ext}"
+    path.write_bytes(data)
+    return path, master_path, data, master_bytes, final, sr, ext, post.bits
+
+
 @app.post("/v1/audio/generate", response_model=AudioResponse)
 @serialized
 def generate_audio(req: AudioRequest):
+    from .graphics import recipe
+    from .sound import engines
+    from .sound import post as audio_post
+
     prompt = req.prompt.strip()
     if not prompt:
         raise HTTPException(status_code=400, detail="prompt is required")
+    model_id = req.model or (settings.sfx_model if req.engine == "sfx" else settings.audio_model)
+    if engines.is_sfx_model(model_id) != (req.engine == "sfx"):
+        raise HTTPException(status_code=422, detail=f"model {model_id} does not fit engine {req.engine!r}")
+    limit = engines.SFX_MAX_S if req.engine == "sfx" else engines.MUSIC_MAX_S
+    if req.duration > limit:
+        raise HTTPException(status_code=422, detail=f"{req.engine} audio is limited to {limit:.0f} s")
+    # A loop crossfade folds the tail into the head; generate that much extra.
+    extra = req.post.loop_crossfade_s if req.post is not None and req.post.loop else 0.0
+    gen_duration = min(limit, req.duration + extra)
 
     seed = req.seed if req.seed is not None else secrets.randbelow(2**31 - 1)
     started = time.time()
     try:
-        import numpy as np
-        import scipy.io.wavfile
-        import torch
-
-        loaded = manager.get_audio(req.model)
+        loaded = manager.get_audio(model_id)
         device = manager.status()["device"]
-        torch.manual_seed(seed)
-        if device == "cuda":
-            torch.cuda.manual_seed_all(seed)
-
-        inputs = loaded.processor(text=[prompt], padding=True, return_tensors="pt")
-        inputs = {k: v.to(device) for k, v in inputs.items()}
-
-        # MusicGen uses tokens ~ 50 per second of audio (model-dependent).
-        max_new_tokens = max(16, min(int(req.duration * 50), 1500))
-        with torch.inference_mode():
-            audio_values = loaded.model.generate(**inputs, max_new_tokens=max_new_tokens)
-
-        # audio_values: (batch, channels, samples) or (batch, samples)
-        audio = audio_values[0].detach().cpu()
-        if audio.dim() > 1:
-            audio = audio[0]
-        audio = audio.numpy().astype(np.float32)
-        # normalize to int16 wav
-        peak = float(np.max(np.abs(audio))) or 1.0
-        audio_i16 = (audio / peak * 32767).astype(np.int16)
-
-        sample_rate = getattr(loaded.model.config, "audio_encoder", None)
-        # MusicGenConfig stores sampling rate at model.config.audio_encoder.sampling_rate
-        sr = 32000
-        enc = getattr(loaded.model.config, "audio_encoder", None)
-        if enc is not None and getattr(enc, "sampling_rate", None):
-            sr = int(enc.sampling_rate)
-        elif getattr(loaded.model.config, "sampling_rate", None):
-            sr = int(loaded.model.config.sampling_rate)
-
+        if req.engine == "sfx":
+            negative = engines.SFX_NEGATIVE if req.negative_prompt is None else req.negative_prompt
+            master, sr = engines.generate_sfx(loaded, prompt, negative, gen_duration, req.steps, seed, device)
+        else:
+            negative = None
+            master, sr = engines.generate_music(loaded, prompt, gen_duration, seed, device)
     except Exception as e:
+        text = str(e)
+        if "gated" in text.lower() or "401" in text or "403" in text:
+            raise HTTPException(status_code=403, detail=(
+                f"{model_id} is gated on Hugging Face: accept its licence on the model page and log in "
+                f"with `hf auth login` (HF_HOME={settings.hf_home}). Original error: {text[:300]}"
+            )) from e
         raise HTTPException(status_code=500, detail=f"audio generation failed: {e}") from e
+    finally:
+        if manager.low_vram and settings.device == "cuda":
+            import torch
 
-    out_dir = settings.output_dir / "audio"
-    out_dir.mkdir(parents=True, exist_ok=True)
+            torch.cuda.empty_cache()  # give cached VRAM back to other GPU apps between requests
+
     stem = _safe_stem(req.name, "audio")
-    path = out_dir / f"{stem}.wav"
-    if path.exists() and not req.name:
-        path = out_dir / f"{stem}-{secrets.token_hex(2)}.wav"
-
-    scipy.io.wavfile.write(str(path), rate=sr, data=audio_i16)
-
-    actual_duration = round(len(audio_i16) / sr, 3)
-    audio_b64 = None
-    if req.return_base64:
-        audio_b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+    if not req.name and (settings.output_dir / "audio" / f"{stem}.master.wav").exists():
+        stem = f"{stem}-{secrets.token_hex(2)}"
+    path, master_path, data, master_bytes, final, final_sr, fmt, bits = _write_audio_outputs(
+        stem, master, sr, req.post, seed
+    )
+    seam = audio_post.loop_seam(final, final_sr) if req.post is not None and req.post.loop else None
+    rec = recipe.build(
+        "/v1/audio/generate",
+        recipe.scrub(req.model_dump(exclude={"return_base64", "return_master"})),
+        {"model": loaded.model_id, "engine": req.engine, "seed": seed, "negative_prompt_used": negative,
+         "generated_seconds": round(master.shape[-1] / sr, 3), "master_sample_rate": sr},
+    )
+    recipe.write(path.with_name(f"{stem}.recipe.json"), rec)
 
     return AudioResponse(
         ok=True,
         path=str(path),
         model=loaded.model_id,
-        duration=actual_duration,
-        sample_rate=sr,
+        duration=round(final.shape[-1] / final_sr, 3),
+        sample_rate=final_sr,
         seed=seed,
         seconds=round(time.time() - started, 2),
-        audio_base64=audio_b64,
+        audio_base64=base64.b64encode(data).decode("ascii") if req.return_base64 else None,
+        format=fmt,
+        bits=bits,
+        master_path=str(master_path),
+        master_base64=base64.b64encode(master_bytes).decode("ascii") if req.return_master else None,
+        loop_seam=None if seam is None else round(seam, 2),
+        recipe=rec,
+    )
+
+
+# CPU only, like the image postprocess.
+@app.post("/v1/audio/postprocess", response_model=AudioResponse)
+def postprocess_audio(req: AudioPostprocessRequest):
+    import binascii
+
+    from .graphics import recipe
+    from .sound import post as audio_post
+
+    started = time.time()
+    try:
+        raw = base64.b64decode(req.audio_base64, validate=True)
+    except (binascii.Error, ValueError) as e:
+        raise HTTPException(status_code=400, detail=f"audio_base64 is not valid base64: {e}") from e
+    try:
+        audio, sr = audio_post.decode(raw)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"audio_base64 is not readable audio: {e}") from e
+    if audio.shape[-1] / sr > 120:
+        raise HTTPException(status_code=400, detail="audio longer than 120 s")
+
+    final, final_sr = audio_post.process(audio, sr, req.post)
+    data, ext = audio_post.encode(final, final_sr, req.post.format, req.post.bits)
+    out_dir = settings.output_dir / "audio"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = _safe_stem(req.name, "audio-post")
+    if not req.name and (out_dir / f"{stem}.{ext}").exists():
+        stem = f"{stem}-{secrets.token_hex(2)}"
+    path = out_dir / f"{stem}.{ext}"
+    path.write_bytes(data)
+    rec = recipe.build("/v1/audio/postprocess", recipe.scrub(req.model_dump(exclude={"return_base64"})),
+                       {"audio_sha256": recipe.sha256(raw), "source_sample_rate": sr})
+    recipe.write(out_dir / f"{stem}.recipe.json", rec)
+    return AudioResponse(
+        ok=True, path=str(path), model="postprocess", duration=round(final.shape[-1] / final_sr, 3),
+        sample_rate=final_sr, seed=0, seconds=round(time.time() - started, 3),
+        audio_base64=base64.b64encode(data).decode("ascii") if req.return_base64 else None,
+        format=ext, bits=req.post.bits,
+        loop_seam=round(audio_post.loop_seam(final, final_sr), 2) if req.post.loop else None,
+        recipe=rec,
     )
 
 

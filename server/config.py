@@ -22,6 +22,9 @@ class Settings:
     # CPU offload crashes the Windows CPU allocator during SDXL VAE decode; keep images on GPU.
     image_cpu_offload: bool = _env("VGI_IMAGE_CPU_OFFLOAD", "0") in ("1", "true", "True")
     audio_model: str = _env("VGI_AUDIO_MODEL", "facebook/musicgen-small")
+    # Sound effects / ambience. Gated on Hugging Face (Stability AI Community License):
+    # accept it on the model page and log in (`hf auth login`) before first use.
+    sfx_model: str = _env("VGI_SFX_MODEL", "stabilityai/stable-audio-open-1.0")
 
     # Low-VRAM mode: SDXL text encoders (~1.6 GB) and the IP-Adapter image
     # encoder (~1.3 GB) live in system RAM and visit the GPU only while they

@@ -34,8 +34,9 @@ class LoadedImage:
 @dataclass
 class LoadedAudio:
     model_id: str
-    model: Any
+    model: Any  # MusicGen model, or a StableAudioPipeline for sfx
     processor: Any
+    kind: str = "music"  # "music" | "sfx"
 
 
 class ModelManager:
@@ -297,8 +298,18 @@ class ModelManager:
     def _load_audio(self, model_id: str) -> LoadedAudio:
         from transformers import AutoProcessor, MusicgenForConditionalGeneration
 
+        from .sound.engines import is_sfx_model
+
         device = _device()
         dtype = _dtype()
+        if is_sfx_model(model_id):
+            from diffusers import StableAudioPipeline
+
+            kwargs = {"torch_dtype": dtype}
+            pipe, streamed = self._from_pretrained(StableAudioPipeline, model_id, kwargs, device)
+            if not streamed:
+                pipe = pipe.to(device)
+            return LoadedAudio(model_id=model_id, model=pipe, processor=None, kind="sfx")
         processor = AutoProcessor.from_pretrained(model_id)
         model = MusicgenForConditionalGeneration.from_pretrained(
             model_id,

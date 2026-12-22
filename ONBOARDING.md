@@ -1,0 +1,135 @@
+# Onboarding: arborea-gpu (VGI)
+
+VGI is a local GPU inference server, a FastAPI app on `127.0.0.1:8188`. It generates retro-style **graphics**
+(portraits and seamless textures) and **audio** (music, ambience and sound effects) for
+[Arborea](https://github.com/nmwael/arborea), a 90s-style grid-based browser RPG in the spirit of *Ishar 2*.
+It runs on one RTX 5070 (12 GB) under Windows 11, often while a game is running next to it.
+
+## 1. The one rule: endpoints only
+
+VGI is **stateless and generic**. It takes a prompt and options and returns pixels or samples, plus a recipe.
+
+| VGI owns | Arborea owns |
+|---|---|
+| Endpoints, models, post-processing (palette lock, dithering, downscale, tiling, 8-bit audio) | Prompts, lore, character and location data |
+| Recipes (how an asset was made: seed, model, versions) | The game palette (`arborea.gpl`), style references, provenance |
+| Licence checks on references that are passed in | Choosing which assets ship and where they go in the repo |
+
+Don't add Arborea-specific data, character lists or "generate the game's assets" logic here. If a feature needs
+to know what Arborea *is*, it belongs in Arborea's client scripts (`.devcontainer/gpu-api.py`,
+`.opencode/skills/gpu-inference`), not in this repo.
+
+## 2. Setup
+
+```powershell
+cd E:\visualgpuinferance
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128   # needed for sm_120
+pip install -r requirements.txt -r requirements-dev.txt
+```
+
+- Models download on first use to `E:\visualgpuinferance\models` (`VGI_HF_HOME`). Budget about 30 GB.
+- **Hugging Face token:** Stable Audio Open (SFX) is gated. Accept the licence at
+  https://huggingface.co/stabilityai/stable-audio-open-1.0. Then set a User environment variable `HF_TOKEN`.
+  A fine-grained token needs "read access to public gated repos". Never commit or print the token.
+- Windows tip: a small page file causes `OSError 1455` / "paging file too small" while models load. 16–32 GB helps.
+
+## 3. Run
+
+| How | When |
+|---|---|
+| `python -m server.main` or `.\start-server.ps1` | Development. Full VRAM mode (`VGI_LOW_VRAM=0`). |
+| `.\start-server-devcontainer.ps1` | Binds to `0.0.0.0` so the Arborea devcontainer can reach `host.docker.internal:8188`. |
+| `scripts\supervise-server.ps1` (autostart via `install-autostart.ps1`) | Everyday use. A watchdog restarts on crash with backoff, defaults to `VGI_LOW_VRAM=1`, and allows one instance (mutex). Logs: `server.err.log`, `supervisor.log`. |
+
+Check it: `curl http://127.0.0.1:8188/health` shows the loaded models and VRAM. Free VRAM with
+`POST /v1/admin/unload?which=all|image|audio`.
+
+**Low-VRAM mode** (`VGI_LOW_VRAM=1`) keeps the text and image encoders in RAM, moves them to the GPU only
+while encoding, and empties the CUDA cache after each request. Use it when a game shares the GPU.
+
+## 4. Endpoints
+
+| Endpoint | What it does | GPU |
+|---|---|---|
+| `POST /v1/portraits/generate` | SDXL portrait, bust crop, downscale, palette | yes |
+| `POST /v1/textures/generate` | Seamless SDXL texture (circular padding), optional structure guide (bricks/flagstones/planks or a canny image) and style references | yes |
+| `POST /v1/images/generate` | General-purpose single image | yes |
+| `POST /v1/images/postprocess` | Crop, downscale and palette-quantize an existing image | no |
+| `POST /v1/palettes/extract` | Build a palette of N colours (up to 256) from approved art, keeping locked colours | no |
+| `POST /v1/audio/generate` | `engine: music` (MusicGen, ≤30 s) or `sfx` (Stable Audio Open, ≤47 s) | yes |
+| `POST /v1/audio/postprocess` | Resample, loop, filter, convert to 8-bit | no |
+| `GET /v1/models`, `GET /health` | Configured models, standards, status | – |
+
+The full graphics contract and design are in [GRAPHICS-ENDPOINTS.md](GRAPHICS-ENDPOINTS.md). Request examples are in
+[README.md](README.md).
+
+### House standards (applied unless the caller overrides them)
+
+- **Graphics:** "AGA 128 shared, 96 px". Output is 96×96, with an automatic 128-colour palette shared across the
+  batch, Bayer 4×4 dither at 0.25, and stray-pixel cleanup. Masters are 960² (textures) and 896×1152 (portraits).
+  In `post`, a field set to `null` removes that part of the standard.
+- **Audio:** "Amiga Paula". 8-bit at 22.05 kHz, peaks normalized to -1 dBFS, WAV by default (`format: ogg` for the browser).
+  `post.loop` makes a seamless equal-power loop, and `amiga_filter` applies the 3.3 kHz LED low-pass. `"post": null`
+  returns the raw master. A 16-bit master and a recipe are always saved.
+
+Every generated asset writes `<name>.recipe.json`. It holds the request (base64 removed), seed, model and library
+versions, so the asset can be reproduced. Style references must declare a licence: `cc0`, `public-domain`,
+`own` or `cc-by` (with author). Anything else is rejected.
+
+## 5. Code map
+
+```
+server/
+  main.py         uvicorn entry
+  api.py          all routes, request/response schemas for images and audio, serialization lock
+  config.py       settings from VGI_* env vars (empty value means default)
+  models.py       ModelManager: lazy load/unload of SDXL, IP-Adapter, T2I-Adapter, MusicGen, Stable Audio; on_gpu()
+  graphics/
+    runner.py     one SDXL run (tile, style, structure, long prompts); used by all image endpoints
+    prompts.py    long-prompt encoding in 75-token CLIP chunks
+    style.py      IP-Adapter InstantStyle (style-only) embeddings, cached by sha
+    tiling.py     circular padding, seam preview
+    templates.py  bricks / flagstones / planks structure guides
+    resample.py   bust crop, wrap-aware downscale
+    palette.py    OKLab quantize, Bayer / Floyd–Steinberg dither
+    retro.py      k-means palette extraction, bit snapping (OCS/ECS), pixel cleanup, GPL export
+    postprocess.py  prepare, resolve palette, finish (shared by generate and postprocess)
+    schemas.py    graphics request models, STANDARD_POST, negative prompts, licence gate
+    recipe.py     recipe JSON
+  sound/
+    engines.py    MusicGen and Stable Audio Open generation
+    post.py       Amiga post chain, loop crossfade, loop_seam metric, WAV/OGG encode
+scripts/          CLI clients (generate_graphics.py, generate_audio.py, ...), gpu_smoke.py, supervisor
+tests/            pytest: CPU-only, stub pipelines, no model downloads
+```
+
+## 6. Testing
+
+```powershell
+.\.venv\Scripts\python -m pytest -q          # about 20 s, CPU only, must stay green
+.\.venv\Scripts\python scripts\gpu_smoke.py   # real GPU end-to-end against a running server
+```
+
+`gpu_smoke.py` checks reproducibility with the same seed, texture seams (ratio ≤ 1.0 against the interior 98th
+percentile) and VRAM. Use `--steps 12 --portrait-size 640x832 --texture-size 768` for a quick run while gaming.
+Audio loops report `loop_seam`: about 1 or below is clean, and raw clips measure about 8.
+
+## 7. Gotchas we hit
+
+- **SDXL must load as fp16.** Loading the fp32 weights crashes natively on Windows. `_load_image` tries `fp16` first.
+- **Use the fp16-fix VAE** (`madebyollin/sdxl-vae-fp16-fix`). The stock VAE upcasts to fp32 and nearly doubles decode VRAM.
+- **No attention slicing** while the IP-Adapter is loaded (it breaks its attention processors).
+- **CPU offload is unstable on Windows.** Weights stream straight to CUDA with `device_map="cuda"`.
+- **Requests are serialized.** One GPU job runs at a time, and later calls queue.
+- **Floyd–Steinberg is capped at 512×512.** Dither after the downscale, not on the master.
+- **VRAM is shared with games.** With SDXL, Stable Audio and a game all loaded, usage reaches about 11.7 GB and steps slow
+  to a third of normal speed. Unload what you're not using.
+- **Git Bash path mangling:** use `MSYS_NO_PATHCONV=1` for `git show origin/main:.devcontainer/...`.
+
+## 8. Workflow
+
+- Work happens on `main`. Commits are made unsigned with `--no-gpg-sign`.
+- Keep the tests CPU-only and fast. Add a test with every post-processing change.
+- Update `README.md` / `GRAPHICS-ENDPOINTS.md` when a request or response contract changes. Arborea's client scripts depend on them.

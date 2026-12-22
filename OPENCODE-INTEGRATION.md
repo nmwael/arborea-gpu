@@ -14,7 +14,7 @@ Arborea is a browser dungeon-crawler (Vite + TS). It needs generated assets:
   - Style: painterly dark-fantasy RPG companion portrait bust, 3/4 framing, dramatic chiaroscuro upper-left, rich saturated 256-color look, original (not Ishar).
   - Generate at 768x1024 (or 1024x1024), then downscale/quantize to 256px for the game.
 - **Sprites / scene graphics** — concept art / textures / item icons can be generated, then hand-finished and packed with `npm run sprites:export` in arborea.
-- **Audio** — ambience/music/SFX drafts via MusicGen (WAV). Arborea currently uses procedural WebAudio (`src/audio/*`); generated WAVs can be used as reference or imported as assets.
+- **Audio** — ambience/music via MusicGen and SFX via Stable Audio Open, delivered by default as Amiga-style 8-bit 22.05 kHz WAV (or OGG, optionally a seamless loop). Arborea currently uses procedural WebAudio (`src/audio/*`); generated WAVs can be used as reference or imported as assets.
 
 ## Use with OpenCode
 
@@ -30,7 +30,8 @@ python -m server.main
 python E:\visualgpuinferance\scripts\generate_portrait.py --name brannoc-tull --prompt "<prompt from arborea character file + style template>"
 
 # 3) generate audio
-python E:\visualgpuinferance\scripts\generate_audio.py --name saltwatch-ambience --duration 10 --prompt "dark ambient coastal dungeon drone, low bell, distant tide, loopable"
+python E:\visualgpuinferance\scripts\generate_audio.py --name saltwatch-ambience --duration 10 --loop --format ogg --prompt "dark ambient coastal dungeon drone, low bell, distant tide"
+python E:\visualgpuinferance\scripts\generate_audio.py --engine sfx --name door-creak --duration 3 --prompt "heavy wooden door creaking open, stone dungeon"
 ```
 
 ## Endpoints
@@ -41,7 +42,8 @@ python E:\visualgpuinferance\scripts\generate_audio.py --name saltwatch-ambience
 - `POST /v1/textures/generate` — seamless textures, structure guides (bricks/flagstones/planks), palette lock
 - `POST /v1/images/postprocess` — crop/downscale/palette-quantize an existing image (CPU only)
 - Full request format: `GRAPHICS-ENDPOINTS.md`; CLI client: `scripts/generate_graphics.py`
-- `POST /v1/audio/generate` — `{prompt, duration, name, model, seed}` -> WAV path
+- `POST /v1/audio/generate` — `{prompt, engine: music|sfx, duration, name, model, seed, post}` -> WAV/OGG path + 16-bit master + recipe
+- `POST /v1/audio/postprocess` — `{audio_base64, post}` -> Amiga-standard clip (CPU)
 - `POST /v1/admin/unload?which=all|image|audio` — free VRAM
 - Add `"return_base64": true` to image/audio requests when generating from inside the devcontainer; clients then write the file into the mounted repo.
 
@@ -50,9 +52,9 @@ The Arborea checkout at `D:\dev\Arborea` already includes `.opencode/skills/gpu-
 ## Recommended models (RTX 5070 12GB)
 
 - Image (default): `stabilityai/stable-diffusion-xl-base-1.0` (SDXL, fp16, streamed directly to GPU)
-- Audio (default): `facebook/musicgen-small`
+- Audio (default): `facebook/musicgen-small` (music), `stabilityai/stable-audio-open-1.0` (sfx, gated)
 
-You can swap models per-request via `model` or globally via `VGI_IMAGE_MODEL` / `VGI_AUDIO_MODEL`.
+You can swap models per-request via `model` or globally via `VGI_IMAGE_MODEL` / `VGI_AUDIO_MODEL` / `VGI_SFX_MODEL`.
 
 ## Notes
 

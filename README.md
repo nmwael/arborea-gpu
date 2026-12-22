@@ -13,7 +13,8 @@ Local GPU inference server for image and audio generation, built for use with Op
 - `POST /v1/textures/generate` — seamless textures: tiling, structure guides, palette lock, style references
 - `POST /v1/images/postprocess` — crop/downscale/palette-quantize an existing image (CPU only)
 - `POST /v1/palettes/extract` — build an N-colour palette (up to 256) from approved art, keeping locked colours
-- `POST /v1/audio/generate` — generate audio/music/SFX (MusicGen)
+- `POST /v1/audio/generate` — music/ambience (MusicGen) or SFX (Stable Audio Open), Amiga 8-bit standard post
+- `POST /v1/audio/postprocess` — resample/loop/filter/8-bit an existing clip (CPU only)
 - `GET /health` — health + loaded models
 - `GET /v1/models` — configured models
 
@@ -117,22 +118,46 @@ Set `return_base64: true` when calling from inside a container so the image can 
 ```json
 {
   "prompt": "string (required)",
+  "engine": "music",
+  "negative_prompt": null,
   "duration": 8,
+  "steps": 100,
   "model": null,
   "name": "optional-output-name",
   "seed": null,
-  "return_base64": false
+  "post": {"loop": true, "format": "ogg"},
+  "return_base64": false,
+  "return_master": false
 }
 ```
 
-Returns JSON with `path` (saved WAV on the host), `model`, `duration`, `sample_rate`, and optionally `audio_base64`.
+- `engine`: `music` = MusicGen (max 30 s), `sfx` = Stable Audio Open 1.0 (max 47 s; `steps` applies). Stable Audio
+  Open is gated: accept the licence at https://huggingface.co/stabilityai/stable-audio-open-1.0 and give the server an
+  `HF_TOKEN` that may read gated repos. Without that the endpoint returns 403.
+- `post` is merged over the Amiga standard `{"sample_rate":22050,"bits":8,"normalize_db":-1,"format":"wav"}`.
+  A field set to `null` removes it, and `"post": null` returns the raw master. Fields: `sample_rate`, `bits` (8|16),
+  `dither`, `channels` (keep|mono), `lowpass_hz`, `amiga_filter` (3.3 kHz LED filter), `loop`, `loop_crossfade_s`,
+  `fade_in_s`, `fade_out_s`, `normalize_db`, `format` (wav|ogg).
+- For a loop, the server generates duration plus the crossfade and folds the tail onto the head, so the clip loops
+  without a click. `loop_seam` in the response measures the jump at the seam (about 1 or below is clean; raw clips
+  measure around 8).
+- Every request also saves the 16-bit master (`*.master.wav`) and a recipe for regenerating it.
+
+Returns JSON with `path`, `master_path`, `model`, `duration`, `sample_rate`, `bits`, `format`, `seed`, `loop_seam`,
+`recipe`, and optionally `audio_base64` / `master_base64`.
+
+### POST /v1/audio/postprocess
+
+`{"audio_base64": "...", "post": {...}, "name": null, "return_base64": true}`. Applies the same post chain (with the
+same standard merge) to a WAV/FLAC/OGG clip of up to 120 s. CPU only.
 
 ## Models (defaults)
 
 | Kind  | Default model | Notes |
 |-------|---------------|-------|
 | image | `stabilityai/stable-diffusion-xl-base-1.0` | SDXL base, fp16, fits 12GB. Good for portraits/graphics. |
-| audio | `facebook/musicgen-small` | Text-to-music/SFX, light on VRAM. |
+| audio | `facebook/musicgen-small` | Music/ambience, about 1.2 GB VRAM. |
+| sfx   | `stabilityai/stable-audio-open-1.0` | Sound effects, gated (Stability AI Community License). |
 
 Override via environment variables:
 
@@ -148,7 +173,9 @@ Override via environment variables:
 - `VGI_IP_ADAPTER_*`, `VGI_T2I_ADAPTER` — adapter repos/weights (defaults: `h94/IP-Adapter` ViT-H SDXL plus,
   `TencentARC/t2i-adapter-canny-sdxl-1.0`); downloaded on first use
 - `VGI_IMAGE_CPU_OFFLOAD` — default `0`; weights stream directly to GPU. CPU offload is unstable on Windows and can crash during VAE decode.
-- `VGI_AUDIO_MODEL` — HF model id for audio
+- `VGI_AUDIO_MODEL` — HF model id for the music engine
+- `VGI_SFX_MODEL` — HF model id for the sfx engine (default `stabilityai/stable-audio-open-1.0`)
+- `HF_TOKEN` — Hugging Face token for gated models (the supervisor passes on the user environment)
 - `VGI_KEEP_ONE_LOADED` — default `0`; keep both default fp16 pipelines resident. Pipeline reloads are unstable on Windows; set to `1` only with larger models.
 - `VGI_HF_HOME` — model cache (default: `E:\visualgpuinferance\models`)
 - `VGI_DEVICE` — `cuda` (default) or `cpu`

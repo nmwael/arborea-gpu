@@ -1,5 +1,5 @@
 ﻿#!/usr/bin/env python
-"""Simple CLI client for audio generation."""
+"""CLI client for /v1/audio/generate (music or SFX, Amiga 8-bit standard by default)."""
 from __future__ import annotations
 
 import argparse
@@ -7,6 +7,7 @@ import base64
 import json
 import os
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -22,22 +23,56 @@ def main() -> int:
     p.add_argument("--duration", type=float, default=8.0)
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--model", default=None)
+    p.add_argument("--engine", choices=["music", "sfx"], default="music",
+                   help="music = MusicGen (max 30 s), sfx = Stable Audio Open (max 47 s, gated licence)")
+    p.add_argument("--negative-prompt", default=None)
+    p.add_argument("--steps", type=int, default=None, help="sfx engine diffusion steps")
+    p.add_argument("--loop", action="store_true", help="seamless loop (equal-power crossfade)")
+    p.add_argument("--format", choices=["wav", "ogg"], default=None)
+    p.add_argument("--bits", type=int, choices=[8, 16], default=None)
+    p.add_argument("--sample-rate", type=int, default=None)
+    p.add_argument("--amiga-filter", action="store_true", help="3.3 kHz Amiga LED low-pass")
+    p.add_argument("--mono", action="store_true")
+    p.add_argument("--fade-in", type=float, default=None)
+    p.add_argument("--fade-out", type=float, default=None)
+    p.add_argument("--raw", action="store_true", help="skip the Amiga standard post; return the raw master")
     p.add_argument("--url", default=DEFAULT_URL)
     args = p.parse_args()
 
     payload = {
         "prompt": args.prompt,
+        "engine": args.engine,
         "duration": args.duration,
-        "seed": args.seed,
-        "model": args.model,
-        "name": args.name,
         "return_base64": bool(args.out),
     }
+    for key, val in (("seed", args.seed), ("model", args.model), ("name", args.name),
+                     ("negative_prompt", args.negative_prompt), ("steps", args.steps)):
+        if val is not None:
+            payload[key] = val
+    if args.raw:
+        payload["post"] = None
+    else:
+        post = {}
+        for key, val in (("format", args.format), ("bits", args.bits), ("sample_rate", args.sample_rate),
+                         ("fade_in_s", args.fade_in), ("fade_out_s", args.fade_out)):
+            if val is not None:
+                post[key] = val
+        if args.loop:
+            post["loop"] = True
+        if args.amiga_filter:
+            post["amiga_filter"] = True
+        if args.mono:
+            post["channels"] = "mono"
+        if post:
+            payload["post"] = post
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(args.url, data=data, headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=1200) as resp:
             body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        print(f"error: HTTP {e.code}: {e.read().decode('utf-8', 'replace')}", file=sys.stderr)
+        return 1
     except Exception as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
