@@ -112,8 +112,8 @@ tests/            pytest: CPU-only, stub pipelines, no model downloads
 .\.venv\Scripts\python scripts\gpu_smoke.py   # real GPU end-to-end against a running server
 ```
 
-`gpu_smoke.py` checks reproducibility with the same seed, texture seams (ratio ≤ 1.0 against the interior 98th
-percentile) and VRAM. Use `--steps 12 --portrait-size 640x832 --texture-size 768` for a quick run while gaming.
+`gpu_smoke.py` checks reproducibility with the same seed, texture seams (ratio ≤ 1.0 against the roughest
+interior line) and VRAM. Use `--steps 12 --portrait-size 640 832 --texture-size 768` for a quick run while gaming.
 Audio loops report `loop_seam`: about 1 or below is clean, and raw clips measure about 8.
 
 ## 7. Gotchas we hit

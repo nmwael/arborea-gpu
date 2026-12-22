@@ -57,17 +57,19 @@ def png(b64):
 
 
 def seam_ratio(img) -> float:
-    """Colour jump across the wrap seam / 98th percentile of jumps between
-    interior neighbouring rows/columns. A structure guide can put a mortar
-    line right on the edge, so the seam may jump as much as any mortar line,
-    but a broken seam jumps more than nearly everything inside. <= 1.0 passes."""
+    """Colour jump across the wrap seam / largest jump between interior
+    neighbouring rows/columns, worst axis. A structure guide can put a mortar
+    line right on the edge, so a correct seam may jump as much as the sharpest
+    mortar edge, but not more. Mortar edges are only ~1% of the rows at 1024 px,
+    so a percentile reference misses them. Measured at 1024: correct tiles
+    0.59-0.77, tiling switched off 1.53-2.19. <= 1.0 passes."""
     import numpy as np
     a = np.asarray(img.convert("RGB")).astype(float)
     ratios = []
     for axis in (0, 1):
         interior = np.abs(np.diff(a, axis=axis)).mean(axis=(1 - axis, 2))
         seam = np.abs(np.take(a, 0, axis=axis) - np.take(a, -1, axis=axis)).mean()
-        ratios.append(seam / max(np.percentile(interior, 98), 1e-6))
+        ratios.append(seam / max(interior.max(), 1e-6))
     return max(ratios)
 
 
@@ -132,7 +134,7 @@ def main() -> int:
         png(v["image_base64"]).save(out / f"texture-{i}-64.png")
         png(v["seam_preview_base64"]).save(out / f"texture-{i}-seams.png")
         r = seam_ratio(m)
-        check(r <= 1.0, f"texture {i} seam ratio {r:.2f} (<= 1.0: seam no rougher than the interior's 98th percentile)")
+        check(r <= 1.0, f"texture {i} seam ratio {r:.2f} (<= 1.0: seam no rougher than the roughest interior line)")
 
     g, tg = post(args.base, "/v1/images/generate", {
         "prompt": "a small brass bell on dark wood, painterly", "width": 768, "height": 768,

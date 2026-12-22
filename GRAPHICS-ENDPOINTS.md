@@ -275,9 +275,10 @@ Differences from the design above, and what was learned while building it:
   the whole smoke test at 640x832 / 768x768: 5.1 GB allocated after a request, 6.1 s for a 768x768,
   12-step image. The IP-Adapter image encoder is converted once to an fp16 copy under
   `models/vgi-derived/` (1.3 GB instead of 2.5 GB to map at load).
-- **Seam check.** `gpu_smoke.py` compares the colour jump across the wrap seam with the 98th percentile of
-  interior neighbour jumps: a structure guide can put a mortar line right on the edge, so comparing with
-  the mean flagged correct tiles.
+- **Seam check.** `gpu_smoke.py` compares the colour jump across the wrap seam with the largest interior
+  neighbour jump (worst axis, pass at 1.0 or below). A structure guide can put a mortar line right on the
+  edge, so comparing with the mean, or at 1024 px even the 98th percentile, flagged correct tiles. Measured
+  at 1024 px: correct tiles 0.59–0.77, tiling switched off 1.53–2.19.
 - **Supervisor.** `scripts/supervise-server.ps1` restarts the server after a crash; the Startup entry
   runs it.
 - **Retro (AGA-era) palette tools.** `post.palette_auto` (one k-means palette in OKLab per call, shared
