@@ -120,28 +120,23 @@ class ModelManager:
         device = _device()
         dtype = _dtype()
 
-        # AutoPipeline picks SDXL vs SD1/2 etc. based on the model.
-        kwargs = {
-            "torch_dtype": dtype,
-            "use_safetensors": True,
-        }
-        # fp16 variants keep the SDXL cache load under the host's available RAM.
-        if settings.image_variant:
-            kwargs["variant"] = settings.image_variant
-
-        # Stream weights straight to VRAM on Windows. Materializing SDXL in CPU
-        # RAM first can exhaust the allocator or crash torch_cpu.dll.
+        # fp16 variants keep the SDXL load under the host's RAM; loading SDXL's
+        # fp32 files crashes natively on Windows. With no variant configured,
+        # try fp16 first and fall back for models without one (e.g. PixArt).
+        variants = [settings.image_variant] if settings.image_variant else ["fp16", None]
+        pipe = None
         streamed = False
-        if device == "cuda" and not settings.image_cpu_offload:
+        for i, variant in enumerate(variants):
+            # AutoPipeline picks SDXL vs SD1/2 etc. based on the model.
+            kwargs = {"torch_dtype": dtype, "use_safetensors": True}
+            if variant:
+                kwargs["variant"] = variant
             try:
-                pipe = AutoPipelineForText2Image.from_pretrained(
-                    model_id, **kwargs, device_map="cuda"
-                )
-                streamed = True
+                pipe, streamed = self._from_pretrained(AutoPipelineForText2Image, model_id, kwargs, device)
+                break
             except Exception:
-                pipe = None
-        if not streamed:
-            pipe = AutoPipelineForText2Image.from_pretrained(model_id, **kwargs)
+                if i == len(variants) - 1:
+                    raise
 
         # Memory savers that matter on 12 GB.
         try:
@@ -163,6 +158,17 @@ class ModelManager:
 
         kind = "sdxl" if "xl" in model_id.lower() else "sd"
         return LoadedImage(model_id=model_id, pipe=pipe, kind=kind)
+
+    @staticmethod
+    def _from_pretrained(cls, model_id: str, kwargs: dict, device: str):
+        # Stream weights straight to VRAM on Windows. Materializing SDXL in CPU
+        # RAM first can exhaust the allocator or crash torch_cpu.dll.
+        if device == "cuda" and not settings.image_cpu_offload:
+            try:
+                return cls.from_pretrained(model_id, **kwargs, device_map="cuda"), True
+            except Exception:
+                pass
+        return cls.from_pretrained(model_id, **kwargs), False
 
     def _load_audio(self, model_id: str) -> LoadedAudio:
         from transformers import AutoProcessor, MusicgenForConditionalGeneration

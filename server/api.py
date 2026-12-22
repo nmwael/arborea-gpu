@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from .config import settings
+from .graphics.schemas import GraphicsResponse, PostprocessRequest, Variant
 from .models import manager
 
 app = FastAPI(
@@ -98,7 +99,6 @@ def models():
             "suggested": [
                 "stabilityai/stable-diffusion-xl-base-1.0",
                 "Lykon/dreamshaper-xl-1-0",
-                "runwayml/stable-diffusion-v1-5",
             ],
         },
         "audio": {
@@ -248,6 +248,78 @@ def generate_audio(req: AudioRequest):
         seed=seed,
         seconds=round(time.time() - started, 2),
         audio_base64=audio_b64,
+    )
+
+
+def _decode_image(encoded: str):
+    import binascii
+
+    from PIL import Image, UnidentifiedImageError
+
+    from .graphics.schemas import MAX_SIDE
+
+    if "," in encoded[:100] and encoded.startswith("data:"):
+        encoded = encoded.split(",", 1)[1]
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError) as e:
+        raise HTTPException(status_code=400, detail=f"image_base64 is not valid base64: {e}") from e
+    try:
+        img = Image.open(io.BytesIO(raw))
+        img.load()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as e:
+        raise HTTPException(status_code=400, detail=f"image_base64 is not a readable image: {e}") from e
+    if max(img.size) > MAX_SIDE:
+        raise HTTPException(status_code=400, detail=f"image larger than {MAX_SIDE}px per side")
+    return img, raw
+
+
+def _png_b64(image) -> str:
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+# CPU only: deliberately not @serialized, so it never waits on a GPU job.
+@app.post("/v1/images/postprocess", response_model=GraphicsResponse)
+def postprocess_image(req: PostprocessRequest):
+    from .graphics import postprocess, recipe
+
+    started = time.time()
+    img, raw = _decode_image(req.image_base64)
+    try:
+        result = postprocess.run(img, req.post, tileable=req.tileable, crop=req.crop)
+    except postprocess.PostprocessError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+    out_dir = settings.output_dir / "postprocess"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = _safe_stem(req.name, "post")
+    path = out_dir / f"{stem}.png"
+    if path.exists() and not req.name:
+        path = out_dir / f"{stem}-{secrets.token_hex(2)}.png"
+    result.image.save(path)
+
+    rec = recipe.build(
+        "/v1/images/postprocess",
+        req.model_dump(exclude={"image_base64", "return_base64"}),
+        {"image_sha256": recipe.sha256(raw), "image_size": list(img.size)},
+    )
+    recipe.write(path.with_suffix(".recipe.json"), rec)
+
+    return GraphicsResponse(
+        ok=True,
+        variants=[
+            Variant(
+                path=str(path),
+                image_base64=_png_b64(result.image) if req.return_base64 else None,
+                width=result.image.width,
+                height=result.image.height,
+                colors_used=result.colors_used,
+            )
+        ],
+        recipe=rec,
+        seconds=round(time.time() - started, 3),
     )
 
 

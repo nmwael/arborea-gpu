@@ -1,0 +1,246 @@
+# Graphics endpoints — design
+
+Status: proposed (2026-12-22). Nothing here is implemented yet.
+
+## Scope rule
+
+This project is a **graphics service**. It ships HTTP endpoints that turn a request into images, and nothing else.
+
+| Lives here (VGI) | Lives in the client (Arborea) |
+| --- | --- |
+| Models, VRAM management, generation | Prompts, style templates, character briefs |
+| Seamless tiling, structure guides, style references | The master palette (`art/palette/arborea.gpl`) |
+| Downscale, palette quantization, dithering | Which outputs ship, the provenance registry, originality review |
+| Generic structure templates (bricks, flagstones, planks) | Reference images and their licences (CC0 / public domain) |
+| A recipe record for each output, so it can be reproduced | Atlas packing, `public/` layout, game sizes |
+
+The server never fetches references from the internet and never stores game-specific presets. Every request carries what it needs: prompt, palette, references and target size. That keeps it stateless, and Arborea's git history alone is enough to reproduce any asset.
+
+## Stack decision
+
+**Stay on diffusers + SDXL. Do not add ComfyUI to the service.**
+
+- The SDXL pipeline already runs reliably on this RTX 5070 under Windows. Commits `7ce4977` and `b7e2da5` were spent getting there. ComfyUI would be a second process competing for the same 12 GB of VRAM.
+- ComfyUI's API takes node-graph JSON. Clients would end up coupled to the node graph instead of a small, stable contract.
+- Everything the pipeline needs exists in diffusers: circular padding (patching conv modules), IP-Adapter with style-only block scales (the InstantStyle pattern), SDXL T2I-Adapter, and seeded generators.
+- ComfyUI is still fine as an offline sandbox for exploring prompts. Stop the VGI server while it runs.
+
+| Component | Choice | VRAM (fp16) | Why |
+| --- | --- | --- | --- |
+| Base model | `stabilityai/stable-diffusion-xl-base-1.0` (already the default) | ~7 GB | Best painterly quality per GB; licence (OpenRAIL++) allows output use |
+| Seamless | Circular padding on UNet + VAE + adapter `Conv2d`, per request | 0 | No LoRA needed; toggled off for portraits |
+| Style lock | IP-Adapter `h94/IP-Adapter` `sdxl_models/ip-adapter-plus_sdxl_vit-h.safetensors`, style-only block scale | ~1.4 GB | ViT-H encoder, not ViT-bigG (~3.6 GB), to stay within 12 GB |
+| Structure | T2I-Adapter `TencentARC/t2i-adapter-canny-sdxl-1.0` | ~0.2 GB | Lines up mortar and plank grids; ~10× smaller than an SDXL ControlNet |
+| Post-process | numpy + Pillow (CPU) | 0 | Wrap-aware downscale, OKLab palette match, Bayer or Floyd–Steinberg dithering |
+
+Deliberately left out:
+
+- **Pixel Art XL / pixel LoRAs.** The target look is painted VGA, not a pixel grid. The palette and downscale steps already supply the retro quantization.
+- **SD 1.5.** No longer needed for speed. SDXL at 1024² takes about 10 s on this GPU.
+- **FLUX.** Optional later, as a separate `model` value. Use only `schnell` (Apache-2.0); `dev` weights are non-commercial. It needs a GGUF/quantized load and `VGI_KEEP_ONE_LOADED=1`.
+- **PBR maps (DeepBump etc.).** Arborea is a Canvas 2D raycaster that has no use for normal or roughness maps. Revisit if the renderer ever gains lighting.
+
+Adapters load lazily on first use and stay resident. Worst case is SDXL + IP-Adapter + T2I-Adapter + MusicGen-small, about 10–11 GB including 1024² activations. If that proves tight, set `VGI_KEEP_ONE_LOADED=1`.
+
+## Endpoints
+
+`POST /v1/images/generate` stays as it is, for backward compatibility with the existing Arborea scripts.
+
+### Shared request blocks
+
+```jsonc
+"post": {                       // optional; omit to get only the master image
+  "size": [64, 64],             // final width, height
+  "resample": "box",            // box (painterly; default) | lanczos | nearest (crisp)
+  "palette": ["#0e0d0c", "..."],// hex list, OR
+  "palette_gpl": "GIMP Palette\n...", // raw .gpl text (Arborea sends arborea.gpl as-is)
+  "dither": "none",             // none | bayer4 | bayer8 | fs
+  "dither_strength": 0.5,       // 0..1: bayer amplitude, or fraction of fs error diffused
+  "alpha": "keep"               // keep | opaque
+},
+"style": {                      // optional IP-Adapter style lock
+  "references": [               // 1-3 images, client-owned
+    {
+      "image_base64": "<png>",
+      "license": "public-domain",   // required: cc0 | public-domain | own | cc-by
+      "source_url": "https://...",  // required unless license = own
+      "author": "Gustave Doré",     // required for cc-by
+      "title": "string|null",
+      "weight": 1.0                 // relative weight among the references
+    }
+  ],
+  "scale": 0.6,                 // 0..1
+  "mode": "style"               // style (InstantStyle blocks only) | full
+}
+```
+
+#### Reference images and licences
+
+The server accepts references; it never finds or downloads them. Its job is to make their origin traceable:
+
+- **Licence gate.** Each reference must declare one of `cc0`, `public-domain`, `own` (an earlier output of this service, or the client's own art) or `cc-by`. Anything else, or a missing field, returns 422. The server can't verify the claim; the gate exists so nobody can pass a reference without stating its origin.
+- **Recorded in the recipe.** Each reference's sha256, licence, `source_url`, author and title go into `recipe.json`. For `cc-by`, the response also carries a ready-made `attributions` list the client must ship with the asset.
+- **Cache by hash.** Image embeddings are cached in memory by sha256, so sending the same 1–3 references on every call of a batch costs almost nothing after the first.
+- **Prepared server-side.** Each reference is centre-cropped to a square and resized to the encoder's 224² input. Small pixel tiles (for example 32×32 CC0 tiles) are first enlarged with nearest-neighbour, so the encoder sees crisp texels instead of blur.
+
+The server stays stateless. There's no reference library or upload endpoint; the client keeps its reference folder and licence manifest in its own repo.
+
+Guidance for consumers (README material, not server logic):
+
+| Source | Licence status | Good for |
+| --- | --- | --- |
+| The Met Open Access, Rijksmuseum, National Gallery of Art (US), Art Institute of Chicago, Smithsonian Open Access | Marked CC0 per object; use only objects flagged as such | Painterly brushwork and earthy palettes: crop rock, bark, foliage or masonry from old-master and 19th-century landscape paintings |
+| Wikimedia Commons | Varies per file; use only `PD-old-*`, `PD-US-expired` or CC0 tags | Doré (d. 1883) and Rackham (d. 1939) illustrations; check each file page |
+| OpenGameArt.org, itch.io | Per asset; filter to CC0 and read each page | Game-texture "read" and tile scale |
+| Dungeon Crawl Stone Soup tiles | The tile set is released as CC0 | Dungeon subject matter, though as pixel art |
+| Poly Haven, ambientCG | CC0 | Photographic materials; better as structure guides than as style references |
+| Amiga PD-disk crawlers (e.g. *Black Dawn*) | Often freeware rather than public domain; verify before use | Period look; skip unless the licence is confirmed |
+
+What works best with IP-Adapter style mode:
+
+- **Crop to a flat patch of material.** A whole painting leaks its horizon, perspective and lighting into a wall texture. The negative prompt fights that, but cropping fixes it at the source.
+- **Engravings pull towards monochrome hatching.** Doré works well as a lighting and mood reference for portraits, but gives grey, hatched walls. Use colour paintings for textures.
+- **Use public-domain references once, then switch to your own.** Generate with public-domain references, choose a golden output, then use that output (`own`) as the reference for the whole set. A single reference produced by this same pipeline gives more consistency than mixing 3 paintings, and the recipe chain still records the public-domain origin.
+
+### `POST /v1/textures/generate`
+
+```jsonc
+{
+  "prompt": "string",                 // client-built, e.g. the template plus [SUBJECT]
+  "negative_prompt": "string|null",   // server default for textures, see below
+  "tileable": true,                   // circular padding (+ wrap-aware downscale)
+  "structure": {                      // optional
+    "template": "bricks",             // bricks | flagstones | planks | none
+    "rows": 6, "cols": 4,             // template parameters (generic geometry only)
+    "jitter": 0.15,
+    "template_base64": null,          // OR a client-supplied black/white guide (should tile)
+    "strength": 0.5                   // adapter_conditioning_scale
+  },
+  "style": { ... },
+  "post": { ... },
+  "width": 1024, "height": 1024,      // master resolution (SDXL native)
+  "steps": 30, "guidance_scale": 6.0,
+  "seed": 1234,                       // variant i uses seed + i
+  "count": 4,                         // 1-8 variants per call
+  "name": "saltwatch-wall-stone",
+  "return_base64": true,
+  "return_master": false,             // master is always saved on the host
+  "seam_preview": false               // 2x2 tiled preview of the final image
+}
+```
+
+Default texture negative prompt (server-side and generic, because it describes texture-ness, not a particular game): `perspective, vanishing point, horizon, hallway, corridor, room, floor and wall, cast shadow, harsh sunlight, vignette, border, frame, text, watermark, signature, people, character`.
+
+### `POST /v1/portraits/generate`
+
+```jsonc
+{
+  "prompt": "string",                 // Arborea's style template plus the character brief
+  "negative_prompt": "string|null",
+  "style": { ... },                   // e.g. the approved Wayfarer master as the reference
+  "crop": "bust",                     // bust (square around the upper third) | none
+  "post": { "size": [64, 64], "palette_gpl": "...", "dither": "fs" },
+  "width": 896, "height": 1152,       // SDXL-native 3:4 bucket (better than 768x1024)
+  "steps": 30, "guidance_scale": 6.5,
+  "seed": 77, "count": 4,
+  "name": "brannoc-tull",
+  "return_base64": true, "return_master": true
+}
+```
+
+`crop: bust` is a fixed geometric crop: a square of full width, anchored 8% from the top. It needs no face detector. Clients that want a different crop send `none` and do it themselves, or call `/v1/images/postprocess`.
+
+### `POST /v1/images/postprocess` (CPU only, no GPU lock)
+
+```jsonc
+{ "image_base64": "<png>", "tileable": false, "crop": "none", "post": { ... } }
+```
+
+Use it to re-quantize existing art without regenerating it. For example, the 40 shipped `public/portraits/*.png` currently use about 340 colours each and are not on the 32-colour master palette. Re-running their masters through this endpoint brings them into line. Palette and dither tweaks also get fast iteration this way.
+
+### Response (all three)
+
+```jsonc
+{
+  "ok": true,
+  "variants": [
+    {
+      "seed": 1234,
+      "path": "E:\\visualgpuinferance\\outputs\\textures\\saltwatch-wall-stone-0.png",
+      "master_path": "...-0.master.png",
+      "image_base64": "<final png>",
+      "master_base64": null,
+      "seam_preview_base64": null,
+      "colors_used": 27
+    }
+  ],
+  "recipe": { /* the full normalized request minus base64 blobs, plus model ids,
+                 adapter ids, diffusers/torch versions, sha256 of each reference */ },
+  "seconds": 41.2
+}
+```
+
+The recipe is also written next to each output as `<name>.recipe.json`. Clients commit it to their provenance registry. The same recipe, GPU and driver give the same image.
+
+## Pipeline internals
+
+```
+request
+  ├─ (structure) template → canny-ish edge map, generated tileable at master res
+  ├─ (style)     references → IP-Adapter image embeds (cached by sha256)
+  ├─ with circular_padding(unet, vae, adapter) if tileable:
+  │     SDXL (+ T2I-Adapter) (+ IP-Adapter) → master 1024², per seed
+  ├─ crop (portraits)
+  ├─ downscale: if tileable → tile 3×3, resize ×(1/scale) with BOX, crop centre
+  │             (no seam created by edge clamping); else plain resize
+  ├─ quantize: nearest palette colour in OKLab (perceptual, not RGB distance)
+  │             + optional Bayer threshold offset or Floyd–Steinberg (error scaled by
+  │             dither_strength; wraps left/right when tileable — vertical wrap is not
+  │             possible with one-pass diffusion, so prefer bayer for tiles)
+  └─ save final + master + recipe; encode base64
+```
+
+Implementation notes:
+
+- `circular_padding()` is a context manager. It sets `padding_mode="circular"` on every `nn.Conv2d` with nonzero padding and restores the originals on exit, inside the existing `_generation_lock`. A portrait request can never inherit tiling.
+- Pipeline swapping: build the IP-Adapter and T2I variants from the loaded base pipeline's components (`StableDiffusionXLAdapterPipeline(**base.components, adapter=...)`) so the UNet is not loaded twice.
+- Bayer dithering works by adding `(bayer[y%n][x%n] - 0.5) * strength * step` in OKLab before the nearest-colour lookup. When tileable, the 64×64 size is a multiple of the matrix, so the dither tiles too.
+- Validation: the palette must have 2–256 entries; `post.size` must be ≤ the master and its width must divide the master width when `tileable` (keeps texel scale uniform).
+
+## Code layout
+
+```
+server/
+  api.py                 # + 3 routes; existing route untouched
+  models.py              # + lazy get_ip_adapter(), get_t2i_adapter()
+  graphics/
+    __init__.py
+    palette.py           # parse hex/.gpl, OKLab, quantize, bayer, fs
+    resample.py          # wrap-aware downscale, bust crop
+    tiling.py            # circular_padding() context manager, seam_preview()
+    templates.py         # bricks / flagstones / planks edge maps (tileable)
+    recipe.py            # normalized request + versions + hashes
+tests/
+  test_palette.py        # CPU-only: quantize hits only palette colours, gpl parse
+  test_resample.py       # wrap downscale of a tileable image stays tileable
+  test_templates.py      # templates wrap at edges
+```
+
+New dependency: `numpy`, which already comes with torch, so nothing changes in practice.
+
+## Rollout
+
+1. **Post-process core (CPU, no model risk).** `palette.py`, `resample.py`, `/v1/images/postprocess`, plus tests. Done when an existing portrait master posted with `arborea.gpl` comes back using only palette colours.
+2. **Textures, tiling only.** `tiling.py` and `/v1/textures/generate` without structure or style. Check the seams with `seam_preview` at 1024² and at 64².
+3. **Structure guides.** `templates.py` plus the T2I-Adapter. Tune `strength` between 0.4 and 0.6 so the mortar lines follow the grid without looking stamped.
+4. **Style lock.** IP-Adapter style-only mode on both endpoints.
+5. **`/v1/portraits/generate`.** Bust crop plus post. Update the README and `OPENCODE-INTEGRATION.md` with the new contract.
+
+## Example client flow: a first texture set
+
+How a client is expected to use the API. The client owns every step outside the HTTP calls.
+
+1. Build a fixed prompt template, e.g. `flat front-on orthographic seamless game texture, even diffuse ambient lighting, no cast shadows, [SUBJECT], weathered hand-painted early-1990s VGA CRPG dungeon art, earthy muted colours`.
+2. Call `textures/generate` with `count: 8`, `structure.template: bricks` and the client palette at `size: [64,64]`. Pick one variant, and send its master as a `style.references` entry with `license: own` on every later call.
+3. Generate the set with the same structure parameters and style reference, so the modular variants line up: wall A, wall B (same `bricks` params), floor (`flagstones`), ceiling (`planks`), and a door (`tileable: false`, `planks`).
+4. Keep each final, its master and its `recipe.json`, so any asset can be reproduced later.
