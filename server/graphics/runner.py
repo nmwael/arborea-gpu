@@ -75,18 +75,22 @@ def run(manager, loaded, spec: Spec, device: str) -> Output:
         extra["image"] = spec.structure.convert(mode).resize((spec.width, spec.height), Image.Resampling.NEAREST)
         extra["adapter_conditioning_scale"] = spec.structure_strength
 
+    def image_encoder_on_gpu():
+        return manager.on_gpu(pipe.image_encoder)
+
     if spec.references:
         manager.ensure_ip_adapter(loaded)
-        embeds = [style.embed(pipe, r.sha256, r.image, device) for r in spec.references]
+        embeds = [style.embed(pipe, r.sha256, r.image, device, image_encoder_on_gpu) for r in spec.references]
         extra["ip_adapter_image_embeds"] = [style.combine(embeds, [r.weight for r in spec.references])]
         style.set_scale(pipe, spec.style_scale, spec.style_mode)
     elif loaded.ip_adapter:
-        extra["ip_adapter_image_embeds"] = [style.neutral(pipe, device)]
+        extra["ip_adapter_image_embeds"] = [style.neutral(pipe, device, image_encoder_on_gpu)]
         style.set_scale(pipe, 0.0, "full")
 
     tokens, chunks = None, 1
     if sdxl:
-        enc = prompts.encode_sdxl(pipe, spec.prompt, spec.negative, device)
+        with manager.on_gpu(pipe.text_encoder, pipe.text_encoder_2):
+            enc = prompts.encode_sdxl(pipe, spec.prompt, spec.negative, device)
         text = enc.kwargs
         tokens, chunks = enc.prompt_tokens, enc.chunks
         warnings += enc.warnings
@@ -116,6 +120,9 @@ def run(manager, loaded, spec: Spec, device: str) -> Output:
                 **extra,
             )
         images.append(out.images[0])
+
+    if getattr(manager, "low_vram", False) and device == "cuda":
+        torch.cuda.empty_cache()  # give cached VRAM back to other GPU apps between requests
 
     return Output(
         images=images,

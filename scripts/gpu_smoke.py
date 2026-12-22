@@ -57,12 +57,18 @@ def png(b64):
 
 
 def seam_ratio(img) -> float:
-    """Mean colour jump across the wrap seam / mean jump between interior neighbours."""
+    """Colour jump across the wrap seam / 98th percentile of jumps between
+    interior neighbouring rows/columns. A structure guide can put a mortar
+    line right on the edge, so the seam may jump as much as any mortar line,
+    but a broken seam jumps more than nearly everything inside. <= 1.0 passes."""
     import numpy as np
     a = np.asarray(img.convert("RGB")).astype(float)
-    inner = (np.abs(np.diff(a, axis=1)).mean() + np.abs(np.diff(a, axis=0)).mean()) / 2
-    seam = (np.abs(a[:, 0] - a[:, -1]).mean() + np.abs(a[0] - a[-1]).mean()) / 2
-    return seam / max(inner, 1e-6)
+    ratios = []
+    for axis in (0, 1):
+        interior = np.abs(np.diff(a, axis=axis)).mean(axis=(1 - axis, 2))
+        seam = np.abs(np.take(a, 0, axis=axis) - np.take(a, -1, axis=axis)).mean()
+        ratios.append(seam / max(np.percentile(interior, 98), 1e-6))
+    return max(ratios)
 
 
 def main() -> int:
@@ -70,6 +76,8 @@ def main() -> int:
     p.add_argument("--base", default=os.getenv("VGI_API_BASE", "http://127.0.0.1:8188"))
     p.add_argument("--out", default="outputs/smoke")
     p.add_argument("--steps", type=int, default=20)
+    p.add_argument("--portrait-size", type=int, nargs=2, default=[896, 1152], metavar=("W", "H"))
+    p.add_argument("--texture-size", type=int, default=1024, help="Must be a multiple of 64.")
     args = p.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -83,10 +91,11 @@ def main() -> int:
 
     with urllib.request.urlopen(args.base + "/health", timeout=10) as r:
         health = json.loads(r.read())
-    check(health.get("ok"), f"health ({health.get('gpu', {}).get('name')})")
+    check(health.get("ok"), f"health ({health.get('gpu', {}).get('name')}, low_vram={health.get('low_vram')})")
 
     portrait = {
         "prompt": PORTRAIT, "seed": 1234, "steps": args.steps, "return_master": True,
+        "width": args.portrait_size[0], "height": args.portrait_size[1],
         "post": {"size": [64, 64], "palette": PALETTE, "dither": "fs", "dither_strength": 0.35},
         "name": "smoke-portrait",
     }
@@ -108,6 +117,7 @@ def main() -> int:
     ref = {"image_base64": base64.b64encode(buf.getvalue()).decode(), "license": "own", "title": "smoke portrait"}
     texture = {
         "prompt": TEXTURE, "seed": 7, "steps": args.steps, "count": 2, "tileable": True,
+        "width": args.texture_size, "height": args.texture_size,
         "structure": {"template": "bricks", "rows": 6, "cols": 4, "strength": 0.5},
         "style": {"references": [ref], "scale": 0.5, "mode": "style"},
         "post": {"size": [64, 64], "palette": PALETTE, "dither": "bayer4", "dither_strength": 0.4},
@@ -122,7 +132,7 @@ def main() -> int:
         png(v["image_base64"]).save(out / f"texture-{i}-64.png")
         png(v["seam_preview_base64"]).save(out / f"texture-{i}-seams.png")
         r = seam_ratio(m)
-        check(r < 1.5, f"texture {i} master seam ratio {r:.2f} (1.0 = seam as smooth as the interior)")
+        check(r <= 1.0, f"texture {i} seam ratio {r:.2f} (<= 1.0: seam no rougher than the interior's 98th percentile)")
 
     g, tg = post(args.base, "/v1/images/generate", {
         "prompt": "a small brass bell on dark wood, painterly", "width": 768, "height": 768,
@@ -130,6 +140,9 @@ def main() -> int:
     })
     check(g.get("ok") and g.get("image_base64"), f"/v1/images/generate with IP-Adapter resident ({tg:.0f}s)")
 
+    with urllib.request.urlopen(args.base + "/health", timeout=10) as r:
+        gpu = json.loads(r.read()).get("gpu") or {}
+    print(f"server VRAM now: {gpu.get('vram_allocated_mb')} MB allocated, {gpu.get('vram_reserved_mb')} MB reserved")
     print(f"\nimages in {out.resolve()}")
     return 0 if ok else 1
 

@@ -22,22 +22,26 @@ def prepare(img: Image.Image) -> Image.Image:
     return img
 
 
-def embed(pipe, key: str, img: Image.Image, device):
+def embed(pipe, key: str, img: Image.Image, device, on_miss=None):
     """IP-Adapter embeds for one image, (2, 1, tokens, dim) with the CFG
-    negative half first. Cached by ``key`` (sha256 of the source bytes)."""
+    negative half first. Cached by ``key`` (sha256 of the source bytes).
+    ``on_miss`` is a context manager factory run around encoding (low-VRAM
+    mode uses it to bring the image encoder onto the GPU only when needed)."""
     if key in _cache:
         _cache.move_to_end(key)
         return _cache[key]
+    from contextlib import nullcontext
+
     import torch
 
-    with torch.inference_mode():
+    with (on_miss() if on_miss else nullcontext()), torch.inference_mode():
         out = pipe.prepare_ip_adapter_image_embeds(
             ip_adapter_image=[prepare(img)],
             ip_adapter_image_embeds=None,
-            device=device,
+            device=pipe.image_encoder.device,
             num_images_per_prompt=1,
             do_classifier_free_guidance=True,
-        )[0]
+        )[0].to(device)
     _cache[key] = out
     while len(_cache) > _CACHE_MAX:
         _cache.popitem(last=False)
@@ -52,10 +56,10 @@ def combine(embeds: list, weights: list[float]):
     return out
 
 
-def neutral(pipe, device):
+def neutral(pipe, device, on_miss=None):
     """Embeds for requests without a style while the adapter is loaded: the
     UNet then requires image embeds, so pass these at scale 0."""
-    return embed(pipe, "__neutral__", Image.new("RGB", (ENCODER_SIZE, ENCODER_SIZE), (0, 0, 0)), device)
+    return embed(pipe, "__neutral__", Image.new("RGB", (ENCODER_SIZE, ENCODER_SIZE), (0, 0, 0)), device, on_miss)
 
 
 def set_scale(pipe, scale: float, mode: str) -> None:

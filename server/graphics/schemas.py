@@ -16,13 +16,22 @@ class PostOptions(BaseModel):
     dither: Literal["none", "bayer4", "bayer8", "fs"] = "none"
     dither_strength: float = Field(default=0.5, ge=0.0, le=1.0)
     alpha: Literal["keep", "opaque", "binary"] = "keep"
+    palette_auto: Optional[int] = Field(
+        default=None, ge=2, le=256,
+        description="Build an N-colour palette from the images of this call (shared by all variants). "
+                    "A palette/palette_gpl given too is kept as locked colours.",
+    )
+    channel_bits: Literal[8, 4] = Field(default=8, description="8 = 24-bit (AGA), 4 = 12-bit (OCS/ECS).")
+    cleanup: bool = Field(default=False, description="Replace isolated stray pixels; keeps checkerboard dither.")
 
     @model_validator(mode="after")
     def _check(self) -> "PostOptions":
         if self.palette is not None and self.palette_gpl is not None:
             raise ValueError("give palette or palette_gpl, not both")
-        if self.dither != "none" and self.palette is None and self.palette_gpl is None:
+        if self.dither != "none" and self.palette is None and self.palette_gpl is None and not self.palette_auto:
             raise ValueError("dither needs a palette")
+        if self.cleanup and self.palette is None and self.palette_gpl is None and not self.palette_auto:
+            raise ValueError("cleanup needs a palette")
         if self.size is not None and not all(1 <= s <= MAX_SIDE for s in self.size):
             raise ValueError(f"size must be 1..{MAX_SIDE} per side")
         return self
@@ -84,11 +93,45 @@ PORTRAIT_NEGATIVE = (
 )
 
 
+# Standard look for generated graphics: AGA-era (up to 256 colours from 24 bits),
+# here one 128-colour palette shared by all variants of a call, 96x96 final size,
+# light ordered dither and stray-pixel cleanup. Merged field by field into the
+# request's ``post``: send a field to override it, or ``null`` to switch it off.
+# A client palette (palette/palette_gpl) is kept as locked colours inside the 128.
+STANDARD_POST = {
+    "size": [96, 96],
+    "palette_auto": 128,
+    "dither": "bayer4",
+    "dither_strength": 0.25,
+    "cleanup": True,
+}
+_NEEDS_PALETTE = ("dither", "dither_strength", "cleanup")
+
+
+def merge_standard_post(given) -> dict:
+    given = dict(given or {})
+    merged = dict(STANDARD_POST)
+    for k, v in given.items():
+        if v is None:
+            merged.pop(k, None)
+        else:
+            merged[k] = v
+    if not any(merged.get(k) for k in ("palette", "palette_gpl", "palette_auto")):
+        # No palette left: drop the palette-only standards the client didn't ask for.
+        for k in _NEEDS_PALETTE:
+            if k not in given:
+                merged.pop(k, None)
+    return merged
+
+
 class _GenerateBase(BaseModel):
     prompt: str = Field(..., min_length=1)
     negative_prompt: Optional[str] = Field(default=None, description="Omit for the endpoint default; '' for none.")
     style: Optional[StyleOptions] = None
-    post: PostOptions = Field(default_factory=PostOptions)
+    post: PostOptions = Field(
+        default_factory=lambda: PostOptions(**STANDARD_POST),
+        description="Merged over STANDARD_POST (AGA 128 shared, 96x96); null switches a field off.",
+    )
     steps: int = Field(default=30, ge=1, le=80)
     seed: Optional[int] = Field(default=None, description="Variant i uses seed + i; omit for random.")
     count: int = Field(default=1, ge=1, le=8)
@@ -96,6 +139,13 @@ class _GenerateBase(BaseModel):
     name: Optional[str] = None
     return_base64: bool = True
     return_master: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _standard_post(cls, data):
+        if isinstance(data, dict) and "post" in data:
+            data = {**data, "post": merge_standard_post(data["post"])}
+        return data
 
     @model_validator(mode="after")
     def _dims(self) -> "_GenerateBase":
@@ -109,8 +159,9 @@ class _GenerateBase(BaseModel):
 class TextureRequest(_GenerateBase):
     tileable: bool = True
     structure: StructureOptions = Field(default_factory=StructureOptions)
-    width: int = Field(default=1024, ge=256, le=1536)
-    height: int = Field(default=1024, ge=256, le=1536)
+    # 960 = 10 x 96: a seamless tile can only shrink by a whole factor.
+    width: int = Field(default=960, ge=256, le=1536)
+    height: int = Field(default=960, ge=256, le=1536)
     guidance_scale: float = Field(default=6.0, ge=0.0, le=20.0)
     seam_preview: bool = False
 
@@ -131,6 +182,30 @@ class PostprocessRequest(BaseModel):
     return_base64: bool = True
 
 
+class PaletteExtractRequest(BaseModel):
+    images_base64: list[str] = Field(..., min_length=1, max_length=32)
+    colors: int = Field(..., ge=2, le=256)
+    palette: Optional[list[str]] = Field(default=None, description="Locked #rrggbb colours kept as-is.")
+    palette_gpl: Optional[str] = Field(default=None, description="Locked colours as GIMP .gpl text.")
+    channel_bits: Literal[8, 4] = 8
+    working_size: int = Field(default=256, ge=16, le=1024, description="Images are reduced to this longest side.")
+    name: str = Field(default="VGI palette", max_length=80)
+
+    @model_validator(mode="after")
+    def _one(self) -> "PaletteExtractRequest":
+        if self.palette is not None and self.palette_gpl is not None:
+            raise ValueError("give palette or palette_gpl, not both")
+        return self
+
+
+class PaletteExtractResponse(BaseModel):
+    ok: bool
+    colors: list[str]
+    gpl: str
+    locked: int
+    images_sha256: list[str]
+
+
 class Variant(BaseModel):
     seed: Optional[int] = None
     path: str
@@ -141,6 +216,7 @@ class Variant(BaseModel):
     width: int
     height: int
     colors_used: int
+    pixels_cleaned: int = 0
 
 
 class GraphicsResponse(BaseModel):
@@ -150,3 +226,4 @@ class GraphicsResponse(BaseModel):
     seconds: float
     warnings: list[str] = Field(default_factory=list)
     attributions: list[str] = Field(default_factory=list)
+    palette: Optional[list[str]] = Field(default=None, description="The palette all variants were mapped to.")

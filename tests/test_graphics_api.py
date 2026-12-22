@@ -79,7 +79,7 @@ def test_texture_structure_style_licence_and_attribution(stub):
     assert r.status_code == 200, r.text
     body = r.json()
     spec = stub[0]
-    assert spec.tileable and spec.structure.size == (1024, 1024) and len(spec.references) == 1
+    assert spec.tileable and spec.structure.size == (960, 960) and len(spec.references) == 1
     assert body["attributions"] == ['"Rocks" by A. Painter, https://example.org/a, licensed CC BY']
     refs = body["recipe"]["inputs"]["references"]
     assert refs[0]["license"] == "cc-by" and len(refs[0]["sha256"]) == 64
@@ -110,7 +110,7 @@ def test_own_reference_needs_no_url(stub):
 @pytest.mark.parametrize("payload,fragment", [
     ({"post": {"size": [100, 100]}}, "integer factor"),          # 1024 % 100
     ({"post": {"size": [2048, 2048]}}, "larger"),
-    ({"post": {"size": [1024, 1024], "palette": HEX, "dither": "fs"}}, "fs dither"),
+    ({"post": {"size": [960, 960], "palette": HEX, "dither": "fs"}}, "fs dither"),
     ({"post": {"palette": ["#000000"]}}, "palette"),
     ({"width": 1020}, "multiple of 8"),
 ])
@@ -125,3 +125,46 @@ def test_runner_rejects_sdxl_features_on_other_models():
         kind, model_id, pipe, ip_adapter = "sd", "other/model", None, False
     with pytest.raises(runner.RunnerError):
         runner.run(None, L(), runner.Spec("p", None, 512, 512, 1, 1.0, [1], tileable=True), "cpu")
+
+
+def _palette_of(v):
+    img = Image.open(io.BytesIO(base64.b64decode(v["image_base64"]))).convert("RGB")
+    return {tuple(p) for p in np.asarray(img).reshape(-1, 3)}
+
+
+def test_standard_post_is_aga_128_shared_96(stub):
+    r = client.post("/v1/portraits/generate", json={"prompt": "a keeper", "seed": 1, "count": 2})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    pal = body["palette"]
+    assert 2 < len(pal) <= 128
+    allowed = {tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) for h in pal}
+    for v in body["variants"]:
+        assert (v["width"], v["height"]) == (96, 96)
+        assert _palette_of(v) <= allowed  # every variant maps to the one shared palette
+    post = body["recipe"]["request"]["post"]
+    assert post["palette_auto"] == 128 and post["dither"] == "bayer4" and post["cleanup"] is True
+
+
+def test_standard_texture_master_is_960(stub):
+    r = client.post("/v1/textures/generate", json={"prompt": "slate wall", "seed": 1})
+    assert r.status_code == 200, r.text
+    assert (stub[0].width, stub[0].height) == (960, 960)
+    assert (r.json()["variants"][0]["width"]) == 96
+
+
+def test_partial_post_keeps_standard_and_locks_client_palette(stub):
+    r = client.post("/v1/portraits/generate", json={"prompt": "x", "seed": 2, "post": {"palette": HEX}})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["palette"][:4] == HEX and len(body["palette"]) > 4
+    assert body["variants"][0]["width"] == 96
+
+
+def test_null_switches_standard_parts_off(stub):
+    r = client.post("/v1/portraits/generate", json={"prompt": "x", "seed": 3, "post": {"palette_auto": None, "size": None}})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["palette"] is None and body["variants"][0]["width"] == 896  # bust of the 896-wide master
+    r = client.post("/v1/portraits/generate", json={"prompt": "x", "seed": 3, "post": {"size": [64, 64]}})
+    assert r.json()["variants"][0]["width"] == 64

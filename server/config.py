@@ -23,6 +23,11 @@ class Settings:
     image_cpu_offload: bool = _env("VGI_IMAGE_CPU_OFFLOAD", "0") in ("1", "true", "True")
     audio_model: str = _env("VGI_AUDIO_MODEL", "facebook/musicgen-small")
 
+    # Low-VRAM mode: SDXL text encoders (~1.6 GB) and the IP-Adapter image
+    # encoder (~1.3 GB) live in system RAM and visit the GPU only while they
+    # encode, so they never share VRAM with denoising. Costs <1 s per request.
+    low_vram: bool = _env("VGI_LOW_VRAM", "0") in ("1", "true", "True")
+
     # fp16-safe SDXL VAE (no fp32 upcast on decode). Set to "none" to keep the stock VAE.
     sdxl_vae: str = _env("VGI_SDXL_VAE", "madebyollin/sdxl-vae-fp16-fix")
 

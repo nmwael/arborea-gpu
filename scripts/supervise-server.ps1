@@ -25,6 +25,7 @@ Set-Default "VGI_ALLOW_NONLOCAL" "1"
 Set-Default "VGI_DEVICE" "cuda"
 Set-Default "VGI_IMAGE_CPU_OFFLOAD" "0"
 Set-Default "VGI_KEEP_ONE_LOADED" "0"
+Set-Default "VGI_LOW_VRAM" "1"  # encoders visit the GPU only while encoding; leaves room for games
 Set-Default "HF_HUB_DISABLE_SYMLINKS" "1"
 Set-Default "PYTHONUNBUFFERED" "1"
 

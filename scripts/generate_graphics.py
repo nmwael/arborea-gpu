@@ -5,12 +5,14 @@ Writes every variant (final, optional master, optional seam preview) plus the
 recipe next to --out-dir, so it works from inside a container that cannot see
 the host's output paths.
 
+  # Server standard: AGA 128-colour palette shared by the variants, 96x96, bayer4, cleanup.
+  # palette.gpl colours stay locked inside the 128.
   python scripts/generate_graphics.py portrait --prompt-file brief.txt \\
-      --palette-gpl palette.gpl --size 64 --dither fs --strength 0.35 --count 4 --out-dir out/
+      --palette-gpl palette.gpl --count 4 --out-dir out/
 
   python scripts/generate_graphics.py texture --prompt "slate block wall ..." \\
-      --template bricks --rows 6 --cols 4 --palette-gpl palette.gpl --size 64 \\
-      --dither bayer4 --reference "golden.png|own" --seam-preview --out-dir out/
+      --template bricks --rows 6 --cols 4 --palette-gpl palette.gpl \\
+      --reference "golden.png|own" --seam-preview --out-dir out/
 
 References: "PATH|LICENSE[|SOURCE_URL[|AUTHOR]]", LICENSE one of cc0, public-domain,
 own, cc-by. Example: "rocks.png|public-domain|https://example.org/item/1"
@@ -64,12 +66,19 @@ def main() -> int:
     p.add_argument("--name", default=None)
     # post
     p.add_argument("--size", type=int, nargs="+", help="Final size: N or W H.")
-    p.add_argument("--resample", choices=["box", "lanczos", "nearest"], default="box")
+    p.add_argument("--resample", choices=["box", "lanczos", "nearest"], default=None)
     p.add_argument("--palette-gpl", help="GIMP .gpl palette file.")
     p.add_argument("--palette", nargs="+", help="#rrggbb colours (instead of --palette-gpl).")
-    p.add_argument("--dither", choices=["none", "bayer4", "bayer8", "fs"], default="none")
-    p.add_argument("--strength", type=float, default=0.5, help="Dither strength 0..1.")
-    p.add_argument("--alpha", choices=["keep", "opaque", "binary"], default="keep")
+    p.add_argument("--dither", choices=["none", "bayer4", "bayer8", "fs"], default=None)
+    p.add_argument("--strength", type=float, default=None, help="Dither strength 0..1.")
+    p.add_argument("--alpha", choices=["keep", "opaque", "binary"], default=None)
+    p.add_argument("--palette-auto", type=int, default=None,
+                   help="Shared N-colour palette from this call's images; --palette/--palette-gpl colours stay locked.")
+    p.add_argument("--channel-bits", type=int, choices=[8, 4], default=None, help="8 = AGA 24-bit, 4 = OCS/ECS 12-bit.")
+    p.add_argument("--cleanup", action=argparse.BooleanOptionalAction, default=None,
+                   help="Remove isolated stray pixels (keeps checkerboard dither).")
+    p.add_argument("--no-standard", action="store_true",
+                   help="Switch off the server's standard post (AGA 128 shared, 96x96) except what you set.")
     # style
     p.add_argument("--reference", action="append", default=[], help="PATH|LICENSE[|URL[|AUTHOR]] (repeatable, max 3).")
     p.add_argument("--style-scale", type=float, default=0.6)
@@ -97,8 +106,15 @@ def main() -> int:
         print("error: --prompt or --prompt-file is required", file=sys.stderr)
         return 2
 
-    post: dict = {"resample": args.resample, "dither": args.dither, "dither_strength": args.strength,
-                  "alpha": args.alpha}
+    # Only fields set here are sent; the server merges them over its standard post.
+    post: dict = {}
+    if args.no_standard:
+        post = {"size": None, "palette_auto": None, "dither": None, "dither_strength": None, "cleanup": None}
+    for key, val in (("resample", args.resample), ("dither", args.dither), ("dither_strength", args.strength),
+                     ("alpha", args.alpha), ("channel_bits", args.channel_bits), ("cleanup", args.cleanup),
+                     ("palette_auto", args.palette_auto)):
+        if val is not None:
+            post[key] = val
     if args.size:
         post["size"] = args.size * 2 if len(args.size) == 1 else args.size[:2]
     if args.palette_gpl:

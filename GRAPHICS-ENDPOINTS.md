@@ -269,5 +269,27 @@ Differences from the design above, and what was learned while building it:
 - **Defaults.** `count` defaults to 1, `return_base64` to true, `return_master` to false. Default negative
   prompts are generic per endpoint (texture-ness, portrait framing) and can be replaced, or disabled with
   `""`.
+- **Low-VRAM mode** (`VGI_LOW_VRAM=1`, the supervisor's default). Text encoders and the image encoder
+  live in RAM and visit the GPU only while encoding, so they never share VRAM with denoising. Encoding
+  on the CPU instead would cost ~13 s per prompt. With a game holding ~4.4 GB of VRAM, the server ran
+  the whole smoke test at 640x832 / 768x768: 5.1 GB allocated after a request, 6.1 s for a 768x768,
+  12-step image. The IP-Adapter image encoder is converted once to an fp16 copy under
+  `models/vgi-derived/` (1.3 GB instead of 2.5 GB to map at load).
+- **Seam check.** `gpu_smoke.py` compares the colour jump across the wrap seam with the 98th percentile of
+  interior neighbour jumps: a structure guide can put a mortar line right on the edge, so comparing with
+  the mean flagged correct tiles.
 - **Supervisor.** `scripts/supervise-server.ps1` restarts the server after a crash; the Startup entry
   runs it.
+- **Retro (AGA-era) palette tools.** `post.palette_auto` (one k-means palette in OKLab per call, shared
+  by all variants, with any client palette locked in), `post.cleanup` (isolated-pixel removal that keeps
+  checkerboard dither), `post.channel_bits` (4 = 12-bit OCS/ECS), and `POST /v1/palettes/extract`
+  (`images_base64`, `colors`, optional locked `palette`/`palette_gpl`, `channel_bits`, `working_size`;
+  returns `colors` hex and `gpl`). Responses carry the `palette` used. Measured on four portraits: a
+  128-colour palette built from them with Arborea's 32 locked removed the red skin smears that the
+  32-colour palette caused, at 61-84 colours used per 64x64 portrait.
+- **Standard post (decided 2026-12-22): AGA 128 shared, 96x96.** Both generate endpoints merge the
+  request's `post` field by field over `STANDARD_POST` in `server/graphics/schemas.py`:
+  `size [96, 96]`, `palette_auto 128`, `dither bayer4`, `dither_strength 0.25`, `cleanup true`. `null`
+  switches a field off. If no palette is left, the dither/cleanup standards drop out instead of failing.
+  The texture master default is 960x960 (10 x 96), because a seamless tile only shrinks by whole factors.
+  `/v1/images/postprocess` keeps no standard: it does exactly what it is told.

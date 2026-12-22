@@ -2,6 +2,7 @@
 
 import gc
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
@@ -45,6 +46,10 @@ class ModelManager:
         self._image: Optional[LoadedImage] = None
         self._audio: Optional[LoadedAudio] = None
 
+    @property
+    def low_vram(self) -> bool:
+        return settings.low_vram
+
     def status(self) -> dict:
         gpu = None
         if torch.cuda.is_available():
@@ -59,6 +64,7 @@ class ModelManager:
             "dtype": str(_dtype()).replace("torch.", ""),
             "gpu": gpu,
             "image_model_loaded": self._image.model_id if self._image else None,
+            "low_vram": settings.low_vram,
             "ip_adapter_loaded": bool(self._image and self._image.ip_adapter),
             "t2i_adapter_loaded": bool(self._image and self._image.adapter_pipe is not None),
             "audio_model_loaded": self._audio.model_id if self._audio else None,
@@ -135,17 +141,11 @@ class ModelManager:
                 pipe.disable_attention_slicing()
             except Exception:
                 pass
-            # Register the image encoder ourselves, streamed to VRAM in fp16.
-            # diffusers' own path materializes it in fp32 in CPU RAM first, which
-            # exhausts the Windows commit limit with SDXL already loaded.
+            # Register the image encoder ourselves, in fp16. diffusers' own path
+            # materializes it in fp32 in CPU RAM first, which exhausts the
+            # Windows commit limit with SDXL already loaded.
             if getattr(pipe, "image_encoder", None) is None:
-                kwargs = {"dtype": _dtype()}
-                if _device() == "cuda":
-                    kwargs["device_map"] = "cuda"
-                encoder = CLIPVisionModelWithProjection.from_pretrained(
-                    settings.ip_adapter_repo, subfolder=settings.ip_adapter_encoder, **kwargs
-                )
-                pipe.register_modules(image_encoder=encoder.to(_device()))
+                pipe.register_modules(image_encoder=self._load_image_encoder(CLIPVisionModelWithProjection))
             pipe.load_ip_adapter(
                 settings.ip_adapter_repo,
                 subfolder=settings.ip_adapter_subfolder,
@@ -155,6 +155,43 @@ class ModelManager:
                 loaded.adapter_pipe.register_modules(image_encoder=pipe.image_encoder,
                                                      feature_extractor=pipe.feature_extractor)
             loaded.ip_adapter = True
+
+    @staticmethod
+    def _load_image_encoder(cls):
+        """fp16 image encoder. The upstream file is fp32 (2.5 GB); convert it once
+        to an fp16 copy (1.3 GB) under the model cache so later loads map half
+        as much memory. Lives in RAM in low-VRAM mode, else on the GPU."""
+        target = "cpu" if settings.low_vram or _device() != "cuda" else "cuda"
+        derived = settings.hf_home / "vgi-derived" / "ip-image-encoder-fp16"
+        if (derived / "config.json").exists():
+            enc = cls.from_pretrained(str(derived), dtype=_dtype(), device_map=target)
+        else:
+            stream = "cuda" if _device() == "cuda" else "cpu"
+            enc = cls.from_pretrained(
+                settings.ip_adapter_repo, subfolder=settings.ip_adapter_encoder, dtype=_dtype(), device_map=stream
+            )
+            try:
+                derived.mkdir(parents=True, exist_ok=True)
+                enc.save_pretrained(str(derived), safe_serialization=True)
+            except Exception:
+                pass  # the copy is an optimisation only
+        return enc.to(target)
+
+    @contextmanager
+    def on_gpu(self, *modules):
+        """In low-VRAM mode, move ``modules`` to the GPU for the block, then back."""
+        mods = [m for m in modules if m is not None]
+        if not settings.low_vram or _device() != "cuda" or not mods:
+            yield
+            return
+        for m in mods:
+            m.to("cuda")
+        try:
+            yield
+        finally:
+            for m in mods:
+                m.to("cpu")
+            torch.cuda.empty_cache()  # hand the memory back to other GPU apps
 
     def get_adapter_pipe(self, loaded: LoadedImage):
         """SDXL T2I-Adapter pipeline built from the loaded modules (no second UNet)."""
@@ -203,6 +240,10 @@ class ModelManager:
         kind = "sdxl" if getattr(pipe, "text_encoder_2", None) is not None else "sd"
         if kind == "sdxl" and settings.sdxl_vae.lower() != "none":
             pipe = self._swap_vae(pipe, device, dtype)
+        if kind == "sdxl" and settings.low_vram and device == "cuda":
+            for name in ("text_encoder", "text_encoder_2"):
+                getattr(pipe, name).to("cpu")
+            self._flush()
 
         # Memory saver that matters on 12 GB. (No attention slicing: PyTorch
         # SDPA is already memory-efficient, slicing only costs speed, and the

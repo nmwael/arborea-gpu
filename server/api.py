@@ -9,6 +9,7 @@ from functools import wraps
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
@@ -17,6 +18,8 @@ from .graphics.schemas import (
     PORTRAIT_NEGATIVE,
     TEXTURE_NEGATIVE,
     GraphicsResponse,
+    PaletteExtractRequest,
+    PaletteExtractResponse,
     PortraitRequest,
     PostprocessRequest,
     TextureRequest,
@@ -111,7 +114,8 @@ def models():
             ],
         },
         "graphics": {
-            "endpoints": ["/v1/portraits/generate", "/v1/textures/generate", "/v1/images/postprocess"],
+            "endpoints": ["/v1/portraits/generate", "/v1/textures/generate", "/v1/images/postprocess",
+                          "/v1/palettes/extract"],
             "sdxl_vae": settings.sdxl_vae,
             "ip_adapter": f"{settings.ip_adapter_repo}/{settings.ip_adapter_subfolder}/{settings.ip_adapter_weight}",
             "t2i_adapter": settings.t2i_adapter,
@@ -305,12 +309,14 @@ def _png_b64(image) -> str:
 # CPU only: deliberately not @serialized, so it never waits on a GPU job.
 @app.post("/v1/images/postprocess", response_model=GraphicsResponse)
 def postprocess_image(req: PostprocessRequest):
-    from .graphics import postprocess, recipe
+    from .graphics import postprocess, recipe, retro
 
     started = time.time()
     img, raw = _decode_image(req.image_base64)
     try:
-        result = postprocess.run(img, req.post, tileable=req.tileable, crop=req.crop)
+        prepared = postprocess.prepare(img, req.post, req.tileable, req.crop)
+        palette = postprocess.resolve_palette(req.post, [prepared])
+        result = postprocess.finish(prepared, req.post, palette, req.tileable)
     except postprocess.PostprocessError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
@@ -325,7 +331,8 @@ def postprocess_image(req: PostprocessRequest):
     rec = recipe.build(
         "/v1/images/postprocess",
         recipe.scrub(req.model_dump(exclude={"return_base64"})),
-        {"image_sha256": recipe.sha256(raw), "image_size": list(img.size)},
+        {"image_sha256": recipe.sha256(raw), "image_size": list(img.size),
+         "palette": retro.to_hex(palette) if palette is not None else None},
     )
     recipe.write(path.with_suffix(".recipe.json"), rec)
 
@@ -338,10 +345,51 @@ def postprocess_image(req: PostprocessRequest):
                 width=result.image.width,
                 height=result.image.height,
                 colors_used=result.colors_used,
+                pixels_cleaned=result.cleaned,
             )
         ],
         recipe=rec,
         seconds=round(time.time() - started, 3),
+        palette=retro.to_hex(palette) if palette is not None else None,
+    )
+
+
+# CPU only, like postprocess.
+@app.post("/v1/palettes/extract", response_model=PaletteExtractResponse)
+def extract_palette(req: PaletteExtractRequest):
+    """Build an N-colour palette (AGA: up to 256 from 24 bits) from approved art.
+    Locked colours (e.g. a game's master palette) are kept; the rest are added
+    where the art needs them. Deterministic for the same inputs."""
+    from PIL import Image
+
+    from .graphics import postprocess, recipe, retro
+    from .graphics.schemas import PostOptions
+
+    try:
+        locked = postprocess.load_palette(PostOptions(palette=req.palette, palette_gpl=req.palette_gpl))
+    except postprocess.PostprocessError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    if locked is not None and len(locked) > req.colors:
+        raise HTTPException(status_code=422, detail=f"colors={req.colors} is fewer than the {len(locked)} locked colours")
+
+    pixels, hashes = [], []
+    for encoded in req.images_base64:
+        img, raw = _decode_image(encoded)
+        hashes.append(recipe.sha256(raw))
+        img = img.convert("RGBA")
+        img.thumbnail((req.working_size, req.working_size), Image.Resampling.BOX)
+        a = np.asarray(img)
+        pixels.append(a[..., :3][a[..., 3] > 0])
+    try:
+        colours = retro.extract(pixels, req.colors, locked, req.channel_bits)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    return PaletteExtractResponse(
+        ok=True,
+        colors=retro.to_hex(colours),
+        gpl=retro.to_gpl(colours, req.name),
+        locked=0 if locked is None else len(locked),
+        images_sha256=hashes,
     )
 
 
@@ -381,7 +429,7 @@ def _structure(req) -> tuple[Optional[object], Optional[dict]]:
 
 
 def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, tileable: bool, crop: str):
-    from .graphics import postprocess, recipe, runner
+    from .graphics import postprocess, recipe, retro, runner
     from .graphics.tiling import seam_preview
 
     started = time.time()
@@ -431,12 +479,15 @@ def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, til
     if not req.name and (out_dir / f"{stem}-0.png").exists():
         stem = f"{stem}-{secrets.token_hex(2)}"
 
+    try:
+        prepared = [postprocess.prepare(m, req.post, tileable, crop) for m in out.images]
+        palette = postprocess.resolve_palette(req.post, prepared)
+        results = [postprocess.finish(p, req.post, palette, tileable) for p in prepared]
+    except postprocess.PostprocessError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
     variants = []
-    for i, (seed, master) in enumerate(zip(seeds, out.images)):
-        try:
-            result = postprocess.run(master, req.post, tileable=tileable, crop=crop)
-        except postprocess.PostprocessError as e:
-            raise HTTPException(status_code=422, detail=str(e)) from e
+    for i, (seed, master, result) in enumerate(zip(seeds, out.images, results)):
         path = out_dir / f"{stem}-{i}.png"
         master_path = out_dir / f"{stem}-{i}.master.png"
         master.save(master_path)
@@ -454,6 +505,7 @@ def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, til
             width=result.image.width,
             height=result.image.height,
             colors_used=result.colors_used,
+            pixels_cleaned=result.cleaned,
         ))
 
     models_used = {"base": loaded.model_id}
@@ -472,6 +524,7 @@ def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, til
             "structure": structure_record,
             "prompt_tokens": out.prompt_tokens,
             "prompt_chunks": out.prompt_chunks,
+            "palette": retro.to_hex(palette) if palette is not None else None,
         },
     )
     recipe.write(out_dir / f"{stem}.recipe.json", rec)
@@ -483,6 +536,7 @@ def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, til
         seconds=round(time.time() - started, 2),
         warnings=out.warnings,
         attributions=attributions,
+        palette=retro.to_hex(palette) if palette is not None else None,
     )
 
 

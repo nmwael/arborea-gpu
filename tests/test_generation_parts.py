@@ -81,6 +81,10 @@ class _Enc(torch.nn.Module):
     def dtype(self):
         return torch.float32
 
+    @property
+    def device(self):
+        return torch.device("cpu")
+
     def forward(self, ids, output_hidden_states=True):
         self.calls.append(ids[0].tolist())
         h = ids[..., None].float().repeat(1, 1, self.dim)

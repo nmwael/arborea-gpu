@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image
 
 from . import palette as pal
+from . import retro
 from .resample import bust_crop, downscale
 from .schemas import PostOptions
 
@@ -55,29 +56,65 @@ def check_size(post: PostOptions, source: tuple[int, int], tileable: bool, crop:
 class Result:
     image: Image.Image
     colors_used: int
+    cleaned: int = 0
 
 
-def run(img: Image.Image, post: PostOptions, tileable: bool = False, crop: str = "none") -> Result:
+def prepare(img: Image.Image, post: PostOptions, tileable: bool = False, crop: str = "none") -> Image.Image:
+    """Crop and downscale to the final size (RGBA)."""
     img = img.convert("RGBA")
     if crop == "bust":
         img = bust_crop(img)
-
     check_size(post, img.size, tileable, "none")
     if post.size is not None:
         img = downscale(img, (int(post.size[0]), int(post.size[1])), post.resample, tileable)
+    return img
 
-    arr = np.asarray(img).copy()
+
+def resolve_palette(post: PostOptions, prepared: list[Image.Image]) -> Optional[np.ndarray]:
+    """The palette every image of one call is quantized to.
+
+    With ``palette_auto`` it's built from all ``prepared`` images together, so
+    the variants share one palette, and any client palette is kept as locked
+    colours. ``channel_bits`` 4 rounds colours to 12-bit (OCS/ECS) depth.
+    """
+    locked = load_palette(post)
+    if not post.palette_auto:
+        return retro.snap_bits(locked, post.channel_bits) if locked is not None else None
+    if locked is not None and len(locked) > post.palette_auto:
+        raise PostprocessError(
+            f"palette_auto={post.palette_auto} is smaller than the {len(locked)} locked palette colours"
+        )
+    pixels = []
+    for img in prepared:
+        a = np.asarray(img.convert("RGBA"))
+        pixels.append(a[..., :3][a[..., 3] > 0])
+    try:
+        return retro.extract(pixels, post.palette_auto, locked, post.channel_bits)
+    except ValueError as e:
+        raise PostprocessError(str(e)) from e
+
+
+def finish(img: Image.Image, post: PostOptions, colours: Optional[np.ndarray], tileable: bool = False) -> Result:
+    """Alpha handling, palette quantization and optional stray-pixel cleanup."""
+    arr = np.asarray(img.convert("RGBA")).copy()
     rgb, alpha = arr[..., :3], arr[..., 3]
     if post.alpha == "opaque":
         alpha[:] = 255
     elif post.alpha == "binary":
         alpha[:] = np.where(alpha >= 128, 255, 0)
 
-    colours = load_palette(post)
+    cleaned = 0
     if colours is not None:
         rgb = pal.quantize(rgb, colours, post.dither, post.dither_strength, wrap=tileable)
+        if post.cleanup:
+            rgb, cleaned = retro.cleanup(rgb, wrap=tileable)
 
     out = np.dstack([rgb, alpha]).astype(np.uint8)
     opaque = out[..., 3] > 0
     used = pal.colors_used(out[..., :3][opaque]) if opaque.any() else 0
-    return Result(image=Image.fromarray(out, "RGBA"), colors_used=used)
+    return Result(image=Image.fromarray(out, "RGBA"), colors_used=used, cleaned=cleaned)
+
+
+def run(img: Image.Image, post: PostOptions, tileable: bool = False, crop: str = "none") -> Result:
+    prepared = prepare(img, post, tileable, crop)
+    return finish(prepared, post, resolve_palette(post, [prepared]), tileable)

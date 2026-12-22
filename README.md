@@ -12,6 +12,7 @@ Local GPU inference server for image and audio generation, built for use with Op
 - `POST /v1/portraits/generate` — portraits: bust crop, downscale, palette lock, style references
 - `POST /v1/textures/generate` — seamless textures: tiling, structure guides, palette lock, style references
 - `POST /v1/images/postprocess` — crop/downscale/palette-quantize an existing image (CPU only)
+- `POST /v1/palettes/extract` — build an N-colour palette (up to 256) from approved art, keeping locked colours
 - `POST /v1/audio/generate` — generate audio/music/SFX (MusicGen)
 - `GET /health` — health + loaded models
 - `GET /v1/models` — configured models
@@ -138,6 +139,10 @@ Override via environment variables:
 - `VGI_IMAGE_MODEL` — HF model id for images
 - `VGI_IMAGE_VARIANT` — HF weight variant for images. Default empty: try `fp16`, fall back to the default
   weights for models without an fp16 variant. Loading SDXL's fp32 weights crashes natively on Windows.
+- `VGI_LOW_VRAM` — `1` keeps the SDXL text encoders (~1.6 GB) and the IP-Adapter image encoder (~1.3 GB)
+  in system RAM and moves them to the GPU only while encoding, then hands cached VRAM back to Windows after
+  each request. Leaves room for a game running alongside; costs well under a second per request. The
+  supervisor (autostart) defaults this to `1`; a manual `python -m server.main` defaults to `0`.
 - `VGI_SDXL_VAE` — fp16-safe SDXL VAE (default `madebyollin/sdxl-vae-fp16-fix`; `none` keeps the stock VAE,
   which decodes in fp32 and nearly doubles decode VRAM)
 - `VGI_IP_ADAPTER_*`, `VGI_T2I_ADAPTER` — adapter repos/weights (defaults: `h94/IP-Adapter` ViT-H SDXL plus,
@@ -159,14 +164,26 @@ Container clients also use:
 
 Full contract and design: [GRAPHICS-ENDPOINTS.md](GRAPHICS-ENDPOINTS.md). In short:
 
+- **Standard look (both endpoints): AGA 128 shared, 96x96.** Unless the request overrides it, `post` is
+  `{size: [96, 96], palette_auto: 128, dither: bayer4, dither_strength: 0.25, cleanup: true}`: one
+  128-colour palette shared by all variants of the call, light ordered dither, stray pixels removed.
+  A `palette`/`palette_gpl` you send stays locked inside the 128. Fields merge one by one; `null`
+  switches one off (e.g. `"size": null` returns full size). To keep a whole set on one palette across
+  calls, build it once with `/v1/palettes/extract` and send that `.gpl` as `palette_gpl` with
+  `"palette_auto": null`.
 - **Portraits** (`/v1/portraits/generate`) render an SDXL master (default 896x1152), crop a square bust,
-  then downscale and lock to a palette you send (`post.palette` hex list or `post.palette_gpl` GIMP text).
-- **Textures** (`/v1/textures/generate`) render seamless 1024x1024 masters (circular padding), optionally
+  then downscale and palette-lock it (`post.palette` hex list or `post.palette_gpl` GIMP text).
+- **Textures** (`/v1/textures/generate`) render seamless 960x960 masters (10 x 96; circular padding), optionally
   guided by a generated `bricks` / `flagstones` / `planks` edge map (T2I-Adapter), and downscale with
   wrap-around filtering so the final tile still tiles.
 - **Style references** (`style.references`, both endpoints) lock look and palette via IP-Adapter. Each
   reference must declare `license` (`cc0`, `public-domain`, `own`, `cc-by`) and, unless `own`, a
   `source_url`; everything is written to the output's `recipe.json`.
+- **Retro (AGA-era) look.** `post.palette_auto: N` builds one palette for all variants of a call (AGA
+  showed up to 256 colours from 24 bits); a `palette`/`palette_gpl` sent with it stays locked inside it.
+  `post.cleanup: true` removes isolated stray pixels but keeps checkerboard dither; `post.channel_bits: 4`
+  rounds to 12-bit OCS/ECS colour. For a whole set, build the palette once with `/v1/palettes/extract`
+  from approved masters and send that `.gpl` with every later request.
 - **Long prompts** are encoded in 75-token chunks on SDXL instead of being cut at CLIP's 77 tokens.
 - Every call writes `<name>-<i>.png`, `<name>-<i>.master.png` and `<name>.recipe.json` under
   `outputs/portraits/` or `outputs/textures/`, and returns them as base64 by default.
@@ -177,10 +194,10 @@ CLI client (stdlib only, works inside a container):
 
 ```powershell
 python scripts\generate_graphics.py portrait --prompt-file brief.txt --palette-gpl palette.gpl `
-  --size 64 --dither fs --strength 0.35 --count 4 --out-dir out\portraits
+  --count 4 --out-dir out\portraits
 
 python scripts\generate_graphics.py texture --prompt "flat front-on seamless game texture, slate block wall" `
-  --template bricks --rows 6 --cols 4 --palette-gpl palette.gpl --size 64 --dither bayer4 `
+  --template bricks --rows 6 --cols 4 --palette-gpl palette.gpl `
   --reference "golden.png|own" --seam-preview --out-dir out\textures
 ```
 

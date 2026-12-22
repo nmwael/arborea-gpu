@@ -41,7 +41,7 @@ def _encode(tok, enc, chunks: list[list[int]], device):
     for c in chunks:
         ids = [bos] + c + [eos]
         ids += [pad] * (CHUNK + 2 - len(ids))
-        out = enc(torch.tensor([ids], device=device), output_hidden_states=True)
+        out = enc(torch.tensor([ids], device=enc.device), output_hidden_states=True)
         hidden.append(out.hidden_states[-2])
         if pooled is None:
             pooled = out[0]
@@ -82,13 +82,14 @@ def encode_sdxl(pipe, prompt: str, negative: str | None, device) -> Encoded:
         negative_embeds = torch.zeros_like(prompt_embeds)
         neg_pooled = torch.zeros_like(pooled)
 
+    # Encoders may sit on another device (low-VRAM mode); results go to ``device``.
     dtype = pipe.text_encoder_2.dtype
     return Encoded(
         kwargs={
-            "prompt_embeds": prompt_embeds.to(dtype),
-            "negative_prompt_embeds": negative_embeds.to(dtype),
-            "pooled_prompt_embeds": pooled.to(dtype),
-            "negative_pooled_prompt_embeds": neg_pooled.to(dtype),
+            "prompt_embeds": prompt_embeds.to(device=device, dtype=dtype),
+            "negative_prompt_embeds": negative_embeds.to(device=device, dtype=dtype),
+            "pooled_prompt_embeds": pooled.to(device=device, dtype=dtype),
+            "negative_pooled_prompt_embeds": neg_pooled.to(device=device, dtype=dtype),
         },
         prompt_tokens=len(pos_ids[0]),
         chunks=n,
