@@ -193,6 +193,8 @@ An open-air area is built from four kinds of asset, the way grid-based first-per
   "margin": 2,                        // free pixels around the figure at final size
   "single_subject": true,
   "kind": "figure",                   // figure (creatures, people) | object (trees, bushes, rocks, props)
+  "animation": { "idle": 2, "attack": 3, "hurt": 1 },  // optional frames derived from the figure
+  "flash": "#d1543c",                 // hurt flash colour
   "steps": 30, "guidance_scale": 7.0, "seed": 21, "count": 4, "name": "saltwatch-drowned"
 }
 ```
@@ -206,7 +208,17 @@ A figure cut out of its background and fitted into a transparent `post.size` fra
 
 If a cut-out reaches the image edge, the response warns with the variant and seed. That usually means SDXL painted a backdrop shape (an orb, a panel) that the cut-out kept. In a test of 8 Saltwatch mobs, it flagged exactly the 2 bad variants. Ask for `count` 2-4 and pick.
 
-Animation frames are not generated: separate seeds give different creatures.
+**Animation (2026-12-23).** A second seed is a different creature, so frames are derived from the one cut-out,
+the way many first-person dungeon games of the era animated monsters. `"animation": {"idle": 2, "attack": 3,
+"hurt": 1}` returns those frames per variant, in request order, as `frames` (`idle0, idle1, attack0, …`, each
+also written as `<stem>-<i>.<name>.png`) and a side-by-side `sheet_path`. Idle (2-4 frames) sways the top of the
+figure by 1 final pixel (a shear that grows toward the top, feet planted) and breathes (1 px taller). Attack
+(2-3) lunges toward the viewer: it scales up to 1.22x from the feet with a lean. Hurt (1-2) recoils and mixes
+toward `flash` (#rrggbb, default white; send a palette red). The warp runs on the full-size cut-out with nearest
+sampling, so alpha stays hard. All frames share one crop (the box holding every pose), one fit and the call's
+palette, so nothing jitters between frames. With attack frames the resting figure is smaller, to leave room for
+the lunge; ask for idle alone to keep full size. Image-to-image frames with new poses (claws raised) are a
+possible later step; SDXL drifts the creature's look between them.
 
 ### `POST /v1/images/postprocess` (CPU only, no GPU lock)
 

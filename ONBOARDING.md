@@ -97,6 +97,7 @@ server/
     crisp.py      crisp (median at 2x, then sharpen) and bevel post steps
     ramp.py       hue-coherent ramps: group hues, one palette ramp per material
     sprite.py     rembg cut-out, trim and fit into a frame, outline, edge-touch check
+    animate.py    procedural sprite frames: idle sway/breathe, attack lunge, hurt flash
     palette.py    OKLab quantize, Bayer / Floyd–Steinberg dither
     retro.py      k-means palette extraction, bit snapping (OCS/ECS), pixel cleanup, GPL export
     postprocess.py  prepare, resolve palette, finish (shared by generate and postprocess)

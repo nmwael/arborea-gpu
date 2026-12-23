@@ -260,6 +260,26 @@ def generate_image(req: ImageRequest):
 SDXL_MIN_PIXELS = 640 * 640
 
 
+def _save_frames(out_dir, stem: str, group, results, return_base64: bool) -> dict:
+    """Write each frame as <stem>.<name>.png plus a side-by-side sheet."""
+    from PIL import Image
+
+    from .graphics.schemas import Frame
+
+    out = []
+    for (name, _), res in zip(group, results):
+        path = out_dir / f"{stem}.{name}.png"
+        res.image.save(path)
+        out.append(Frame(name=name, path=str(path), image_base64=_png_b64(res.image) if return_base64 else None))
+    w, h = results[0].image.size
+    sheet = Image.new("RGBA", (w * len(results), h), (0, 0, 0, 0))
+    for k, res in enumerate(results):
+        sheet.paste(res.image, (k * w, 0))
+    sheet_path = out_dir / f"{stem}.sheet.png"
+    sheet.save(sheet_path)
+    return {"frames": out, "sheet_path": str(sheet_path)}
+
+
 def _size_warnings(loaded, width: int, height: int) -> list[str]:
     from .graphics import prompts
 
@@ -565,7 +585,7 @@ def _structure(req) -> tuple[Optional[object], Optional[dict]]:
 
 
 def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, tileable: bool, crop: str,
-                       guard=None, cut=None):
+                       guard=None, cut=None, frames=None):
     from .graphics import postprocess, recipe, retro, runner
     from .graphics.tiling import seam_preview
 
@@ -621,10 +641,14 @@ def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, til
         stem = f"{stem}-{secrets.token_hex(2)}"
 
     try:
-        sources = [cut(m) for m in out.images] if cut is not None else out.images
-        prepared = [postprocess.prepare(m, req.post, tileable, crop) for m in sources]
-        palette = postprocess.resolve_palette(req.post, prepared)
-        results = [postprocess.finish(p, req.post, palette, tileable) for p in prepared]
+        # ``frames`` turns one cut-out into named frames (sprite animation);
+        # every frame of every variant shares the one palette.
+        sources = [cut(m) for m in out.images] if cut is not None else list(out.images)
+        groups = [frames(s) if frames is not None else [("", s)] for s in sources]
+        prepared = [[postprocess.prepare(img, req.post, tileable, crop) for _, img in g] for g in groups]
+        palette = postprocess.resolve_palette(req.post, [p for g in prepared for p in g])
+        finished = [[postprocess.finish(p, req.post, palette, tileable) for p in g] for g in prepared]
+        results = [g[0] for g in finished]
     except (postprocess.PostprocessError, ValueError) as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
@@ -648,6 +672,8 @@ def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, til
             height=result.image.height,
             colors_used=result.colors_used,
             pixels_cleaned=result.cleaned,
+            **(_save_frames(out_dir, f"{stem}-{i}", groups[i], finished[i], req.return_base64)
+               if frames is not None else {}),
         ))
 
     models_used = {"base": loaded.model_id}
@@ -703,17 +729,39 @@ def generate_texture(req: TextureRequest):
 def generate_sprite(req: SpriteRequest):
     from .graphics import sprite
 
+    from .graphics import animate
+    from .graphics.palette import parse_colour
+
     size = (int(req.post.size[0]), int(req.post.size[1]))
     edge_hits = []
+    plan = [(name, p) for name, n in (req.animation or {}).items()
+            for p in animate.poses(name, n)] if req.animation else []
 
     def cut(img):
         keyed = sprite.cutout(img, white=req.kind == "object")
         edge_hits.append(sprite.touches_edge(keyed))
-        return sprite.fit(keyed, size, req.margin, req.anchor)
+        return keyed if plan else sprite.fit(keyed, size, req.margin, req.anchor)
+
+    def frames(keyed):
+        # Source pixels per final pixel, from the figure's fit at rest.
+        box = keyed.getbbox()
+        inner = (max(size[0] - 2 * req.margin, 1), max(size[1] - 2 * req.margin, 1))
+        px = max((box[2] - box[0]) / inner[0], (box[3] - box[1]) / inner[1], 1.0)
+        poses = [p for _, p in plan]
+        base = animate.pad_for(keyed, poses, px)
+        warped = animate.union_crop([animate.warp(base, p, px, parse_colour(req.flash)) for p in poses])
+        counters: dict[str, int] = {}
+        named = []
+        for (name, _), img in zip(plan, warped):
+            k = counters.get(name, 0)
+            counters[name] = k + 1
+            named.append((f"{name}{k}", sprite.fit(img, size, req.margin, req.anchor, trim=False)))
+        return named
 
     res = _generate_graphics(
         req, "/v1/sprites/generate", "sprite", None, False, "none",
         guard=lambda p, n: sprite_prompt(p, n, req.single_subject, req.kind), cut=cut,
+        frames=frames if plan else None,
     )
     for i, hit in enumerate(edge_hits):
         if hit:

@@ -296,8 +296,26 @@ class SpriteRequest(_GenerateBase):
     kind: Literal["figure", "object"] = Field(
         default="figure", description="figure = creatures and people (full body); object = trees, rocks, props.",
     )
+    animation: Optional[dict[Literal["idle", "attack", "hurt"], int]] = Field(
+        default=None,
+        description="Frames derived from the one figure, e.g. {\"idle\": 2, \"attack\": 3, \"hurt\": 1}: idle sways "
+                    "and breathes (2-4), attack lunges toward the viewer (2-3), hurt recoils with a flash (1-2). All "
+                    "frames share one crop, fit and palette; with attack the idle figure is smaller, to leave room.",
+    )
+    flash: str = Field(default="#ffffff", description="#rrggbb the hurt frames flash toward; pick a palette colour.")
     anchor: Literal["bottom", "center"] = Field(default="bottom", description="bottom = stands on the frame floor.")
     margin: int = Field(default=2, ge=0, le=32, description="Free pixels around the figure at final size.")
+
+    @model_validator(mode="after")
+    def _animation(self) -> "SpriteRequest":
+        from .animate import PRESETS
+        from .palette import parse_colour
+
+        parse_colour(self.flash)
+        for name, n in (self.animation or {}).items():
+            if n not in PRESETS[name]:
+                raise ValueError(f"animation {name} supports {sorted(PRESETS[name])} frames, not {n}")
+        return self
 
     @model_validator(mode="after")
     def _object_square(self) -> "SpriteRequest":
@@ -349,6 +367,12 @@ class PaletteExtractResponse(BaseModel):
     images_sha256: list[str]
 
 
+class Frame(BaseModel):
+    name: str  # e.g. idle0, attack2
+    path: str
+    image_base64: Optional[str] = None
+
+
 class Variant(BaseModel):
     seed: Optional[int] = None
     path: str
@@ -360,6 +384,8 @@ class Variant(BaseModel):
     height: int
     colors_used: int
     pixels_cleaned: int = 0
+    frames: Optional[list[Frame]] = Field(default=None, description="Sprite animation frames, in request order.")
+    sheet_path: Optional[str] = Field(default=None, description="All frames side by side in one PNG strip.")
 
 
 class GraphicsResponse(BaseModel):

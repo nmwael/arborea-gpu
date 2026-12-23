@@ -225,3 +225,34 @@ def test_object_cutout_keeps_soft_parts_on_white(monkeypatch):
     assert a[8, 12] == 255 and a[40, 30] == 255  # crown and trunk
     assert a[15, 30] == 0 and a[2, 2] == 0       # enclosed gap and background
     assert np.asarray(sprite.cutout(img))[8, 12, 3] == 0  # figures: model only
+
+
+def test_sprite_animation_frames_align_and_share_palette(stub):
+    r = client.post("/v1/sprites/generate", json={
+        "prompt": "a drowned bell-keeper", "seed": 4, "name": "anim",
+        "animation": {"idle": 2, "attack": 3, "hurt": 1}, "flash": "#d1543c",
+    })
+    assert r.status_code == 200, r.text
+    v = r.json()["variants"][0]
+    names = [f["name"] for f in v["frames"]]
+    assert names == ["idle0", "idle1", "attack0", "attack1", "attack2", "hurt0"]
+    imgs = [np.asarray(Image.open(io.BytesIO(base64.b64decode(f["image_base64"])))) for f in v["frames"]]
+    assert all(i.shape == (96, 96, 4) for i in imgs)
+    pal = {tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) for h in r.json()["palette"]}
+    for a in imgs:
+        assert set(np.unique(a[..., 3])) <= {0, 255}
+        assert {tuple(int(x) for x in c) for c in a[..., :3][a[..., 3] > 0].reshape(-1, 3)} <= pal | {(209, 84, 60)}
+    def foot_and_top(a):
+        ys = np.nonzero(a[..., 3])[0]
+        return ys.max(), ys.min()
+    (f0, t0), (fa, ta) = foot_and_top(imgs[0]), foot_and_top(imgs[4])
+    assert abs(f0 - fa) <= 2   # feet stay planted
+    assert ta < t0 - 5         # the lunge grows toward the viewer
+    assert (imgs[0] != imgs[1]).any()  # idle frames differ
+    sheet = Image.open(v["sheet_path"])
+    assert sheet.size == (96 * 6, 96)
+
+
+def test_sprite_animation_rejects_unknown_frame_counts(stub):
+    r = client.post("/v1/sprites/generate", json={"prompt": "x", "animation": {"attack": 7}})
+    assert r.status_code == 422 and "attack supports" in r.text

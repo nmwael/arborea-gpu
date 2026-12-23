@@ -212,7 +212,9 @@ Full contract and design: [GRAPHICS-ENDPOINTS.md](GRAPHICS-ENDPOINTS.md). In sho
   sprites with `"kind": "object"`. See GRAPHICS-ENDPOINTS.md, "Outdoor areas".
 - **Sprites** (`/v1/sprites/generate`) render a full-body figure at 832x1216, cut it out with rembg, trim
   it, stand it on the bottom of a transparent `post.size` frame (default 96x96) with binary alpha and an
-  optional `post.outline`. Never generate sprites at sprite size: SDXL breaks down well below 1024x1024.
+  optional `post.outline`. `animation` (e.g. `{"idle": 2, "attack": 3, "hurt": 1}`) adds frames derived from the
+  one figure: idle sway and breathe, a lunge, a hurt flash; aligned and on one palette. Never generate sprites at
+  sprite size: SDXL breaks down well below 1024x1024.
 - **Style references** (`style.references`, both endpoints) lock look and palette via IP-Adapter. Each
   reference must declare `license` (`cc0`, `public-domain`, `own`, `cc-by`) and, unless `own`, a
   `source_url`; everything is written to the output's `recipe.json`.

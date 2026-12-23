@@ -102,13 +102,16 @@ def touches_edge(img: Image.Image) -> bool:
     return any(edge.mean() > EDGE_TOUCH for edge in (a[0], a[-1], a[:, 0], a[:, -1]))
 
 
-def fit(img: Image.Image, size: tuple[int, int], margin: int = 2, anchor: str = "bottom") -> Image.Image:
+def fit(img: Image.Image, size: tuple[int, int], margin: int = 2, anchor: str = "bottom",
+        trim: bool = True) -> Image.Image:
     """Trim to the opaque box and place it on a transparent canvas with the
     aspect of ``size``, scaled so that after downscaling to ``size`` the figure
     fills the frame minus ``margin`` pixels. The canvas stays at source
     resolution, so the normal downscale does the resampling. ``anchor``
-    bottom stands the figure on the frame's bottom edge; centre centres it."""
-    box = img.getbbox()
+    bottom stands the figure on the frame's bottom edge; centre centres it.
+    ``trim`` False keeps the image as given (animation frames already share
+    one crop, so they must share one fit too)."""
+    box = img.getbbox() if trim else (0, 0, img.width, img.height)
     if box is None:
         raise ValueError("no figure found: the cut-out is empty")
     cut = img.crop(box)
