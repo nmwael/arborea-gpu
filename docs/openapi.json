@@ -1461,6 +1461,16 @@
             "title": "Flash",
             "type": "string"
           },
+          "framing": {
+            "default": "full",
+            "description": "full = the whole body. upper = waist up with a large face (humanoid/creature): eyes and expression stay readable at 96 px. The cut-out may reach the bottom edge without a warning.",
+            "enum": [
+              "full",
+              "upper"
+            ],
+            "title": "Framing",
+            "type": "string"
+          },
           "guidance_scale": {
             "default": 7.0,
             "maximum": 20.0,

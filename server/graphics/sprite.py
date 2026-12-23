@@ -104,10 +104,12 @@ def lift(img: Image.Image, gamma: float) -> Image.Image:
     return Image.fromarray(a, "RGBA")
 
 
-def touches_edge(img: Image.Image) -> bool:
-    """True if the cut-out covers more than EDGE_TOUCH of any image edge."""
+def touches_edge(img: Image.Image, ignore_bottom: bool = False) -> bool:
+    """True if the cut-out covers more than EDGE_TOUCH of any image edge. ``ignore_bottom`` for waist-up
+    framing, where the figure is meant to run off the bottom."""
     a = np.asarray(img.getchannel("A")) > 0
-    return any(edge.mean() > EDGE_TOUCH for edge in (a[0], a[-1], a[:, 0], a[:, -1]))
+    edges = (a[0], a[:, 0], a[:, -1]) if ignore_bottom else (a[0], a[-1], a[:, 0], a[:, -1])
+    return any(edge.mean() > EDGE_TOUCH for edge in edges)
 
 
 def fit(img: Image.Image, size: tuple[int, int], margin: int = 2, anchor: str = "bottom",

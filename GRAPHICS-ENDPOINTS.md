@@ -197,6 +197,11 @@ figures lose their face and hands at 96 px.
 Both also ask for cel shading with bold dark outlines and flat colours, and sprites default to **no dither** and a
 1 px margin: painterly texture and dither turn into mush on a 96 px figure (measured on drowned and tide-husk).
 
+**`framing: "upper"`** (humanoid/creature): a waist-up portrait with the face a quarter of the frame height, and
+"large bright glowing eyes with clear pupils, expressive face" in the prompt. At 96 px a full-body head is ~12 px wide
+and eyes and expression vanish; `upper` makes them readable. Measured: it comes out as head-and-shoulders (hands and
+arms mostly drop out) and the cut-out may run off the bottom without a warning. `crisp` stays on (off is softer).
+
 ```jsonc
 {
   "prompt": "string",                 // the creature brief; framing words are added by the server

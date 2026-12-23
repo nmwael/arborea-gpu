@@ -764,7 +764,7 @@ def generate_sprite(req: SpriteRequest):
 
     def cut(img):
         keyed = sprite.cutout(img, white=req.kind == "object")
-        edge_hits.append(sprite.touches_edge(keyed))
+        edge_hits.append(sprite.touches_edge(keyed, ignore_bottom=req.framing == "upper"))
         gamma = req.lift if req.lift is not None else FIGURE_LIFT.get(req.kind)
         if gamma:
             keyed = sprite.lift(keyed, gamma)
@@ -788,7 +788,7 @@ def generate_sprite(req: SpriteRequest):
 
     res = _generate_graphics(
         req, "/v1/sprites/generate", "sprite", None, False, "none",
-        guard=lambda p, n: sprite_prompt(p, n, req.single_subject, req.kind), cut=cut,
+        guard=lambda p, n: sprite_prompt(p, n, req.single_subject, req.kind, req.framing), cut=cut,
         frames=frames if plan else None,
     )
     for i, hit in enumerate(edge_hits):

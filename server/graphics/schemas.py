@@ -295,7 +295,14 @@ CREATURE_NEGATIVE = "hidden face, face in shadow, tangled limbs, side view, back
 FIGURE_LIFT = {"humanoid": 0.75, "creature": 0.75}
 
 
-def sprite_prompt(prompt: str, negative: Optional[str], guard: bool, kind: str = "figure") -> tuple[str, str]:
+# Upper-body framing: at 96 px a full-body head is ~12 px wide, too small for eyes or an expression. Waist up
+# makes the head about twice as big. The figure is cut off at the bottom of the render, which is expected.
+UPPER_FRAMING = "waist-up portrait, head, shoulders, chest and both arms visible, the face fills a quarter of the frame height, "
+EXPRESSION = "large bright glowing eyes with clear pupils, expressive menacing face, "
+
+
+def sprite_prompt(prompt: str, negative: Optional[str], guard: bool, kind: str = "figure",
+                  framing: str = "full") -> tuple[str, str]:
     """Sprite framing first, then the single-subject guard (whose prefix then
     leads the prompt). The sprite negative always applies: the cut-out needs
     a figure with nothing around it. Objects get the guard too: one tree, not
@@ -307,9 +314,16 @@ def sprite_prompt(prompt: str, negative: Optional[str], guard: bool, kind: str =
         head = "game asset, single isolated object, " if guard else "game asset, "
         return head + prompt + OBJECT_TAIL, negative
     if kind == "humanoid":
-        prompt, base_neg = HUMANOID_PREFIX + prompt, HUMANOID_NEGATIVE + SPRITE_NEGATIVE
+        prefix = HUMANOID_PREFIX
+        if framing == "upper":
+            prefix = prefix.replace("full body, front view, standing facing the viewer,", "front view, facing the viewer, " + UPPER_FRAMING)
+            prefix = prefix.replace("both hands visible with fingers, arms held slightly away from the body, ", "")
+        prompt, base_neg = prefix + EXPRESSION + prompt, HUMANOID_NEGATIVE + SPRITE_NEGATIVE
     elif kind == "creature":
-        prompt, base_neg = CREATURE_PREFIX + prompt, CREATURE_NEGATIVE + SPRITE_NEGATIVE
+        prefix = CREATURE_PREFIX
+        if framing == "upper":
+            prefix = prefix.replace("full body, front view,", "front view, " + UPPER_FRAMING)
+        prompt, base_neg = prefix + EXPRESSION + prompt, CREATURE_NEGATIVE + SPRITE_NEGATIVE
     else:
         prompt, base_neg = SPRITE_PREFIX + prompt, SPRITE_NEGATIVE
     negative = base_neg if not negative else f"{base_neg}, {negative}"
@@ -348,6 +362,11 @@ class SpriteRequest(_GenerateBase):
         description="humanoid = people and humanoid monsters (visible face, eyes, hands); creature = animals and "
                     "non-humanoid monsters (visible head, eyes, limbs); figure = either, with plain framing; "
                     "object = trees, rocks, props.",
+    )
+    framing: Literal["full", "upper"] = Field(
+        default="full",
+        description="full = the whole body. upper = waist up with a large face (humanoid/creature): eyes and "
+                    "expression stay readable at 96 px. The cut-out may reach the bottom edge without a warning.",
     )
     lift: Optional[float] = Field(
         default=None, ge=0.3, le=1.5,
