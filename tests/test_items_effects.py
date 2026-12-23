@@ -107,3 +107,27 @@ def test_effect_warns_when_background_is_not_black(stub, monkeypatch):
     r = client.post("/v1/effects/generate", json={"prompt": "x", "frames": 1, "post": {"size": [48, 48]}})
     assert r.status_code == 200, r.text
     assert any("reaches the image edge" in w for w in r.json()["warnings"])
+
+
+def test_humanoid_and_creature_prompts_ask_for_a_readable_face(stub):
+    from server.graphics.schemas import sprite_prompt
+
+    p, n = sprite_prompt("a drowned sailor", None, True, "humanoid")
+    assert "face clearly visible" in p and "hands visible" in p and "hooded" in n and "hands hidden" in n
+    assert p.startswith("solo, single character")
+    p, n = sprite_prompt("a crab monster", None, True, "creature")
+    assert "eyes clearly visible" in p and p.startswith("solo, single creature") and "one person" not in p
+    p, n = sprite_prompt("a monster", None, True, "figure")
+    assert "face clearly visible" not in p  # plain figure framing unchanged
+
+
+def test_humanoid_sprite_is_brightened(stub):
+    base = {"prompt": "a sailor", "seed": 1, "post": {"size": [64, 64]}}
+    dark = client.post("/v1/sprites/generate", json={**base, "kind": "humanoid", "lift": 1.0}).json()
+    bright = client.post("/v1/sprites/generate", json={**base, "kind": "humanoid", "lift": 0.5}).json()
+
+    def mean(b):
+        a = np.asarray(_img(b["variants"][0]["image_base64"])).astype(float)
+        return a[a[..., 3] > 0][:, :3].mean()
+
+    assert mean(bright) > mean(dark)

@@ -21,6 +21,7 @@ from .graphics.schemas import (
     single_subject,
     sprite_prompt,
     item_prompt,
+    FIGURE_LIFT,
     effect_prompt,
     ItemRequest,
     EffectRequest,
@@ -744,6 +745,9 @@ def generate_sprite(req: SpriteRequest):
     def cut(img):
         keyed = sprite.cutout(img, white=req.kind == "object")
         edge_hits.append(sprite.touches_edge(keyed))
+        gamma = req.lift if req.lift is not None else FIGURE_LIFT.get(req.kind)
+        if gamma:
+            keyed = sprite.lift(keyed, gamma)
         return keyed if plan else sprite.fit(keyed, size, req.margin, req.anchor)
 
     def frames(keyed):

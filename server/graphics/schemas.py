@@ -254,6 +254,29 @@ SPRITE_NEGATIVE = (
 )
 
 
+# Readable at 96 px: SDXL's default monster is a dark, hooded, front-lit blob whose face and hands vanish after
+# the downscale. Humanoids are asked for a visible face with glowing eyes and open hands, creatures for a clear
+# head, eyes and limbs; both for a rim light and strong contrast, and the negative bans hoods and hidden hands.
+HUMANOID_PREFIX = (
+    "full body, front view, standing facing the viewer, bare face clearly visible with bright glowing eyes, "
+    "both hands visible with fingers, arms held slightly away from the body, bright rim light, high contrast, "
+    "entire figure in frame with space around it, centered, isolated on a plain white background, "
+    "no ground, no shadow, "
+)
+HUMANOID_NEGATIVE = (
+    "hood, hooded, cowl, hidden face, face in shadow, faceless, covered face, mask, hands hidden, hands in "
+    "sleeves, arms behind back, cloak covering the body, side view, back view, "
+)
+CREATURE_PREFIX = (
+    "full body, front view, head and bright eyes clearly visible, all limbs visible and separate, strong readable "
+    "silhouette, bright rim light, high contrast, entire creature in frame with space around it, centered, "
+    "isolated on a plain white background, no ground, no shadow, "
+)
+CREATURE_NEGATIVE = "hidden face, face in shadow, tangled limbs, side view, back view, "
+# Gamma applied to a cut-out figure's colours before the downscale (below 1 brightens the mid-tones).
+FIGURE_LIFT = {"humanoid": 0.75, "creature": 0.75}
+
+
 def sprite_prompt(prompt: str, negative: Optional[str], guard: bool, kind: str = "figure") -> tuple[str, str]:
     """Sprite framing first, then the single-subject guard (whose prefix then
     leads the prompt). The sprite negative always applies: the cut-out needs
@@ -265,9 +288,18 @@ def sprite_prompt(prompt: str, negative: Optional[str], guard: bool, kind: str =
         negative = OBJECT_NEGATIVE if not negative else f"{OBJECT_NEGATIVE}, {negative}"
         head = "game asset, single isolated object, " if guard else "game asset, "
         return head + prompt + OBJECT_TAIL, negative
-    prompt = SPRITE_PREFIX + prompt
-    negative = SPRITE_NEGATIVE if not negative else f"{SPRITE_NEGATIVE}, {negative}"
-    return single_subject(prompt, negative) if guard else (prompt, negative)
+    if kind == "humanoid":
+        prompt, base_neg = HUMANOID_PREFIX + prompt, HUMANOID_NEGATIVE + SPRITE_NEGATIVE
+    elif kind == "creature":
+        prompt, base_neg = CREATURE_PREFIX + prompt, CREATURE_NEGATIVE + SPRITE_NEGATIVE
+    else:
+        prompt, base_neg = SPRITE_PREFIX + prompt, SPRITE_NEGATIVE
+    negative = base_neg if not negative else f"{base_neg}, {negative}"
+    if not guard:
+        return prompt, negative
+    if kind == "creature":  # "one person" would make it a person
+        return "solo, single creature, " + prompt, SINGLE_SUBJECT_NEGATIVE + ", " + negative
+    return single_subject(prompt, negative)
 
 
 # Trees and rocks pull SDXL into whole scenes, with the crown cropped by the
@@ -293,8 +325,16 @@ class SpriteRequest(_GenerateBase):
     height: int = Field(default=1216, ge=640, le=1536, description="Default 1216 (figure) or 1024 (object).")
     guidance_scale: float = Field(default=7.0, ge=0.0, le=20.0)
     single_subject: bool = True
-    kind: Literal["figure", "object"] = Field(
-        default="figure", description="figure = creatures and people (full body); object = trees, rocks, props.",
+    kind: Literal["figure", "humanoid", "creature", "object"] = Field(
+        default="figure",
+        description="humanoid = people and humanoid monsters (visible face, eyes, hands); creature = animals and "
+                    "non-humanoid monsters (visible head, eyes, limbs); figure = either, with plain framing; "
+                    "object = trees, rocks, props.",
+    )
+    lift: Optional[float] = Field(
+        default=None, ge=0.3, le=1.5,
+        description="Gamma on the figure's colours before the downscale (below 1 brightens). Default 0.75 for "
+                    "humanoid/creature, off for figure/object. Dark figures lose their face and hands at 96 px.",
     )
     animation: Optional[dict[Literal["idle", "attack", "hurt"], int]] = Field(
         default=None,

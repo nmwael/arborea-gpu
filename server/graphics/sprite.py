@@ -96,6 +96,14 @@ def cutout(img: Image.Image, white: bool = False) -> Image.Image:
     return Image.fromarray(np.dstack([rgb, (subject * 255).astype(np.uint8)]), "RGBA")
 
 
+def lift(img: Image.Image, gamma: float) -> Image.Image:
+    """Brighten (gamma < 1) or darken the colours of an RGBA cut-out; alpha is kept."""
+    a = np.asarray(img.convert("RGBA")).copy()
+    rgb = (a[..., :3].astype(np.float64) / 255.0) ** gamma
+    a[..., :3] = np.clip(np.rint(rgb * 255.0), 0, 255).astype(np.uint8)
+    return Image.fromarray(a, "RGBA")
+
+
 def touches_edge(img: Image.Image) -> bool:
     """True if the cut-out covers more than EDGE_TOUCH of any image edge."""
     a = np.asarray(img.getchannel("A")) > 0

@@ -183,6 +183,13 @@ An open-air area is built from four kinds of asset, the way grid-based first-per
 
 ### `POST /v1/sprites/generate`
 
+**Kinds.** `humanoid` (people and humanoid monsters) asks for a bare face with glowing eyes, visible hands with
+fingers, arms away from the body, front view and a rim light, and bans hoods, hidden hands and side/back views.
+`creature` (animals, crabs, non-humanoid monsters) asks for a visible head and bright eyes, separate limbs and a
+readable silhouette. `figure` keeps the plain framing (full body on white). `object` is trees, rocks and props.
+`humanoid`/`creature` also brighten the cut-out by `lift` (gamma, default 0.75; set `lift` to override): dark
+figures lose their face and hands at 96 px.
+
 ```jsonc
 {
   "prompt": "string",                 // the creature brief; framing words are added by the server
