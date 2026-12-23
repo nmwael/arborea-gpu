@@ -110,6 +110,12 @@ TEXTURE_NEGATIVE = (
     "perspective, vanishing point, horizon, hallway, corridor, room, floor and wall, cast shadow, "
     "harsh sunlight, vignette, border, frame, text, watermark, signature, people, character"
 )
+# Left/right-only tiles (sky panoramas, forest edges, cliffs) have a top and a
+# bottom and may show a horizon, so they drop the flat-material terms.
+BAND_NEGATIVE = (
+    "people, character, creature, text, letters, numbers, watermark, signature, frame, border, "
+    "vignette, blurry, lowres"
+)
 PORTRAIT_NEGATIVE = (
     "statue, sculpture, bust on pedestal, plinth, frame, border, inset, panel, text, letters, numbers, "
     "watermark, signature, blurry, deformed face, extra fingers, lowres"
@@ -207,13 +213,24 @@ class _GenerateBase(BaseModel):
 class TextureRequest(_GenerateBase):
     _endpoint_post: ClassVar[dict] = TEXTURE_POST
 
-    tileable: bool = True
+    tileable: bool = Field(default=True, description="Old switch: true = tiling both, false = none.")
+    tiling: Optional[Literal["both", "x", "none"]] = Field(
+        default=None,
+        description="both = floors, dungeon walls; x = left/right only (sky panoramas, forest edges, cliffs, "
+                    "hedges: things with a top and a bottom); none. Omit to follow tileable.",
+    )
     structure: StructureOptions = Field(default_factory=StructureOptions)
     # 960 = 10 x 96: a seamless tile can only shrink by a whole factor.
     width: int = Field(default=960, ge=256, le=1536)
     height: int = Field(default=960, ge=256, le=1536)
     guidance_scale: float = Field(default=6.0, ge=0.0, le=20.0)
     seam_preview: bool = False
+
+    @property
+    def wrap(self):
+        from .tiling import from_tiling
+
+        return from_tiling(self.tiling or ("both" if self.tileable else "none"))
 
 
 class PortraitRequest(_GenerateBase):
@@ -237,13 +254,32 @@ SPRITE_NEGATIVE = (
 )
 
 
-def sprite_prompt(prompt: str, negative: Optional[str], guard: bool) -> tuple[str, str]:
+def sprite_prompt(prompt: str, negative: Optional[str], guard: bool, kind: str = "figure") -> tuple[str, str]:
     """Sprite framing first, then the single-subject guard (whose prefix then
     leads the prompt). The sprite negative always applies: the cut-out needs
-    a figure with nothing around it."""
+    a figure with nothing around it. Objects get the guard too: one tree, not
+    a grove."""
+    if kind == "object":
+        # Subject first, framing after it, short negative: measured on oaks,
+        # the figure-style long prefix and negative left trees in a scene.
+        negative = OBJECT_NEGATIVE if not negative else f"{OBJECT_NEGATIVE}, {negative}"
+        head = "game asset, single isolated object, " if guard else "game asset, "
+        return head + prompt + OBJECT_TAIL, negative
     prompt = SPRITE_PREFIX + prompt
     negative = SPRITE_NEGATIVE if not negative else f"{SPRITE_NEGATIVE}, {negative}"
     return single_subject(prompt, negative) if guard else (prompt, negative)
+
+
+# Trees and rocks pull SDXL into whole scenes, with the crown cropped by the
+# frame; the cut-out then drops what blends into the background foliage.
+OBJECT_TAIL = (
+    ", the entire object in frame with white space around it, centered, "
+    "isolated on a pure white background, nothing behind it"
+)
+OBJECT_NEGATIVE = (
+    "interior of a forest, forest floor, background trees, scenery behind, sky gradient, clouds, fog, landscape, "
+    "group, several objects, cropped, cut off, text, watermark, frame, border"
+)
 
 
 class SpriteRequest(_GenerateBase):
@@ -253,12 +289,25 @@ class SpriteRequest(_GenerateBase):
 
     _endpoint_post: ClassVar[dict] = SPRITE_POST
 
-    width: int = Field(default=832, ge=640, le=1536)
-    height: int = Field(default=1216, ge=640, le=1536)
+    width: int = Field(default=832, ge=640, le=1536, description="Default 832 (figure) or 1024 (object).")
+    height: int = Field(default=1216, ge=640, le=1536, description="Default 1216 (figure) or 1024 (object).")
     guidance_scale: float = Field(default=7.0, ge=0.0, le=20.0)
     single_subject: bool = True
+    kind: Literal["figure", "object"] = Field(
+        default="figure", description="figure = creatures and people (full body); object = trees, rocks, props.",
+    )
     anchor: Literal["bottom", "center"] = Field(default="bottom", description="bottom = stands on the frame floor.")
     margin: int = Field(default=2, ge=0, le=32, description="Free pixels around the figure at final size.")
+
+    @model_validator(mode="after")
+    def _object_square(self) -> "SpriteRequest":
+        # Trees and rocks are about as wide as tall: a square render keeps crowns in frame.
+        if self.kind == "object":
+            if "width" not in self.model_fields_set:
+                self.width = 1024
+            if "height" not in self.model_fields_set:
+                self.height = 1024
+        return self
 
     @model_validator(mode="after")
     def _needs_size(self) -> "SpriteRequest":

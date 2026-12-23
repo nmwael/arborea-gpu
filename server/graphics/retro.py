@@ -125,13 +125,13 @@ def cleanup(rgb: np.ndarray, wrap: bool = False) -> tuple[np.ndarray, int]:
     pixels shares a colour with its diagonal neighbours. Returns (image, count)."""
     h, w, _ = rgb.shape
     key = (rgb[..., 0].astype(np.int32) << 16) | (rgb[..., 1].astype(np.int32) << 8) | rgb[..., 2]
-    if wrap:
-        neigh = np.stack([np.roll(key, (dy, dx), axis=(0, 1))
-                          for dy in (-1, 0, 1) for dx in (-1, 0, 1) if (dy, dx) != (0, 0)])
-    else:
-        padded = np.pad(key, 1, mode="constant", constant_values=-1)
-        neigh = np.stack([padded[1 + dy : 1 + dy + h, 1 + dx : 1 + dx + w]
-                          for dy in (-1, 0, 1) for dx in (-1, 0, 1) if (dy, dx) != (0, 0)])
+    from .tiling import axes
+
+    wy, wx = axes(wrap)
+    padded = np.pad(key, ((1, 1), (0, 0)), mode="wrap") if wy else np.pad(key, ((1, 1), (0, 0)), constant_values=-1)
+    padded = np.pad(padded, ((0, 0), (1, 1)), mode="wrap") if wx else np.pad(padded, ((0, 0), (1, 1)), constant_values=-1)
+    neigh = np.stack([padded[1 + dy : 1 + dy + h, 1 + dx : 1 + dx + w]
+                      for dy in (-1, 0, 1) for dx in (-1, 0, 1) if (dy, dx) != (0, 0)])
     isolated = ~(neigh == key[None]).any(axis=0)
     out = key.copy()
     for y, x in zip(*np.nonzero(isolated)):

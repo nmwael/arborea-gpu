@@ -155,3 +155,73 @@ def test_tiny_plain_image_warns(monkeypatch):
     assert r.status_code == 200 and "far below SDXL" in r.json()["warnings"][0]
     r = client.post("/v1/images/generate", json={"prompt": "x", "width": 1024, "height": 1024})
     assert r.json()["warnings"] == []
+
+
+def test_object_sprites_use_object_framing(stub):
+    r = client.post("/v1/sprites/generate", json={"prompt": "an old oak tree", "kind": "object", "seed": 1})
+    assert r.status_code == 200, r.text
+    spec = stub[0]
+    assert spec.prompt.startswith("game asset, single isolated object, an old oak tree")
+    assert "full body" not in spec.prompt and "one person" not in spec.prompt
+    assert "background trees" in spec.negative and "group" in spec.negative
+    assert (spec.width, spec.height) == (1024, 1024)
+
+
+def test_texture_tiling_x_band(stub):
+    r = client.post("/v1/textures/generate", json={
+        "prompt": "panoramic sky", "tiling": "x", "width": 1536, "height": 512, "seed": 2,
+        "post": {"size": [384, 128]}, "seam_preview": True,
+    })
+    assert r.status_code == 200, r.text
+    spec = stub[0]
+    assert spec.tileable == "x" and "horizon" not in spec.negative  # band negative allows a horizon
+    v = r.json()["variants"][0]
+    assert (v["width"], v["height"]) == (384, 128)
+    seam = Image.open(io.BytesIO(base64.b64decode(v["seam_preview_base64"])))
+    assert seam.size == (768, 128)  # 2x1 preview for a left/right tile
+    # only the wrapped axis needs a whole factor
+    bad = client.post("/v1/textures/generate", json={"prompt": "x", "tiling": "x", "width": 1000, "height": 512,
+                                                     "post": {"size": [384, 128]}})
+    assert bad.status_code == 422
+
+
+def test_tiling_x_post_wraps_left_right_only():
+    img = _periodic()
+    post = PostOptions(size=(48, 48), crisp=True, bevel=1.0)
+    out = np.asarray(postprocess.prepare(img, post, tileable="x")).astype(int)
+    shifted = Image.fromarray(np.roll(np.asarray(img), 4 * 5, axis=1))
+    out_shifted = np.asarray(postprocess.prepare(shifted, post, tileable="x")).astype(int)
+    assert np.abs(np.roll(out, 5, axis=1) - out_shifted).max() <= 2
+
+
+def test_x_only_circular_padding_wraps_columns_not_rows():
+    import torch
+
+    from server.graphics.tiling import circular_padding
+
+    conv = torch.nn.Conv2d(1, 1, 3, padding=1, bias=False)
+    torch.nn.init.ones_(conv.weight)
+    x = torch.zeros(1, 1, 4, 4)
+    x[0, 0, 1, 0] = 1.0  # left edge
+    x[0, 0, 0, 1] = 1.0  # top edge
+    with circular_padding(conv, wrap="x"):
+        y = conv(x)[0, 0]
+    assert y[1, 3] == 1.0  # left edge value reaches the right edge
+    assert y[3, 1] == 0.0  # top edge value does not reach the bottom
+    assert "forward" not in conv.__dict__  # restored
+
+
+def test_object_cutout_keeps_soft_parts_on_white(monkeypatch):
+    """The mask model drops airy foliage; on white, non-white pixels are added
+    back, while enclosed white gaps stay transparent."""
+    img = Image.new("RGB", (60, 60), (250, 250, 250))
+    img.paste((40, 90, 40), (10, 5, 50, 30))     # crown (missed by the model)
+    img.paste((250, 250, 250), (25, 12, 35, 20))  # white gap inside the crown
+    img.paste((90, 60, 40), (26, 30, 34, 58))     # trunk (found by the model)
+    trunk_only = np.zeros((60, 60), bool)
+    trunk_only[30:58, 26:34] = True
+    monkeypatch.setattr(sprite, "mask", lambda im: trunk_only)
+    a = np.asarray(sprite.cutout(img, white=True))[..., 3]
+    assert a[8, 12] == 255 and a[40, 30] == 255  # crown and trunk
+    assert a[15, 30] == 0 and a[2, 2] == 0       # enclosed gap and background
+    assert np.asarray(sprite.cutout(img))[8, 12, 3] == 0  # figures: model only

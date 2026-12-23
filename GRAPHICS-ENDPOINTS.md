@@ -153,6 +153,34 @@ Default texture negative prompt (server-side and generic, because it describes t
 
 `crop: bust` is a fixed geometric crop: a square of full width, anchored 8% from the top. It needs no face detector. Clients that want a different crop send `none` and do it themselves, or call `/v1/images/postprocess`.
 
+### Outdoor areas (2026-12-23)
+
+An open-air area is built from four kinds of asset, the way grid-based first-person games of the era did it:
+
+| Part | Request |
+|---|---|
+| Sky panorama above the horizon | `textures/generate`, `tiling: "x"`, e.g. `width 1536, height 512, post.size [384, 128]` |
+| Ground (grass, dirt, sand) | `textures/generate`, default `tiling: "both"` |
+| Map edges (forest, hedge, cliff, palisade) as opaque wall faces | `textures/generate`, `tiling: "x"` |
+| Trees, bushes, rocks standing in the open | `sprites/generate`, `kind: "object"` |
+
+- **`tiling`** (`both` | `x` | `none`; default follows the old `tileable`): `x` wraps left/right only. The UNet,
+  VAE and adapter convolutions get circular padding horizontally and zero padding vertically (a per-request
+  forward override, restored afterwards). Downscale, crisp, bevel, ramp and cleanup wrap only on the wrapped
+  axis, only that axis needs a whole downscale factor, and `seam_preview` is 2x1. `x` and `none` use the band
+  negative prompt (`people, character, creature, text, …, frame, border, vignette`), which allows a horizon.
+- **No see-through walls.** A transparent-sky forest edge was tried (cut-out of a treeline against the sky) and
+  dropped: SDXL paints a whole landscape (meadow, distant trees, clouds) instead of a treeline on a plain sky,
+  "white sky" turns the trees into birches, and neither rembg nor sky keying gave a clean edge. Opaque forest
+  walls at the map edge plus object billboards in the open give the open look instead.
+- **`kind: "object"`** sprites put the subject first after `game asset, single isolated object,` and end with
+  `the entire object in frame with white space around it, centered, isolated on a pure white background,
+  nothing behind it`, with a short scene negative (`interior of a forest, background trees, scenery behind,
+  …`). The figure-style long prefix left oaks inside a woodland scene. Objects render square (1024x1024) unless
+  `width`/`height` are sent. Their cut-out adds the white key to rembg's mask (rembg drops airy foliage, which
+  left oaks as bare trunks), leaves enclosed white gaps to rembg, and strips pale anti-aliased pixels from the
+  outline. Wide crowns still often reach the frame edge; the edge warning flags them, so ask for `count` 3-4.
+
 ### `POST /v1/sprites/generate`
 
 ```jsonc
@@ -164,6 +192,7 @@ Default texture negative prompt (server-side and generic, because it describes t
   "anchor": "bottom",                 // bottom = feet on the frame floor | center
   "margin": 2,                        // free pixels around the figure at final size
   "single_subject": true,
+  "kind": "figure",                   // figure (creatures, people) | object (trees, bushes, rocks, props)
   "steps": 30, "guidance_scale": 7.0, "seed": 21, "count": 4, "name": "saltwatch-drowned"
 }
 ```

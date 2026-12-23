@@ -54,8 +54,8 @@ while encoding, and empties the CUDA cache after each request. Use it when a gam
 | Endpoint | What it does | GPU |
 |---|---|---|
 | `POST /v1/portraits/generate` | SDXL portrait, bust crop, downscale, palette | yes |
-| `POST /v1/textures/generate` | Seamless SDXL texture (circular padding), optional structure guide (bricks/flagstones/planks or a canny image) and style references | yes |
-| `POST /v1/sprites/generate` | Full-body SDXL figure, background removed (rembg), trimmed and fitted into a transparent frame | yes |
+| `POST /v1/textures/generate` | Seamless SDXL texture: `tiling` both (floors, walls) or x (sky panoramas, forest edges), optional structure guide (bricks/flagstones/planks or a canny image) and style references | yes |
+| `POST /v1/sprites/generate` | `kind` figure (creatures) or object (trees, rocks): SDXL render, background removed (rembg, plus a white key for objects), trimmed and fitted into a transparent frame | yes |
 | `POST /v1/images/generate` | General-purpose single image (warns below 640x640 on SDXL) | yes |
 | `POST /v1/images/postprocess` | Crop, downscale and palette-quantize an existing image | no |
 | `POST /v1/palettes/extract` | Build a palette of N colours (up to 256) from approved art, keeping locked colours | no |
@@ -91,7 +91,7 @@ server/
     runner.py     one SDXL run (tile, style, structure, long prompts); used by all image endpoints
     prompts.py    long-prompt encoding in 75-token CLIP chunks
     style.py      IP-Adapter InstantStyle (style-only) embeddings, cached by sha
-    tiling.py     circular padding, seam preview
+    tiling.py     circular padding (both axes or x only), wrap axes, seam preview
     templates.py  bricks / flagstones / planks structure guides
     resample.py   bust crop, wrap-aware downscale
     crisp.py      crisp (median at 2x, then sharpen) and bevel post steps

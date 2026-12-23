@@ -43,10 +43,14 @@ def check_size(post: PostOptions, source: tuple[int, int], tileable: bool, crop:
     final = (int(post.size[0]), int(post.size[1])) if post.size is not None else (w, h)
     if final[0] > w or final[1] > h:
         raise PostprocessError(f"size {final} is larger than the image ({w}, {h})")
-    if tileable and post.size is not None and (w % final[0] or h % final[1]):
-        raise PostprocessError(
-            f"tileable downscale needs an integer factor: ({w}, {h}) is not a multiple of {final}"
-        )
+    if tileable and post.size is not None:
+        from .tiling import axes
+
+        wy, wx = axes(tileable)
+        if (wx and w % final[0]) or (wy and h % final[1]):
+            raise PostprocessError(
+                f"tileable downscale needs an integer factor on each wrapped axis: ({w}, {h}) vs {final}"
+            )
     if post.dither == "fs" and final[0] * final[1] > FS_MAX_PIXELS:
         raise PostprocessError(
             f"fs dither is limited to {FS_MAX_PIXELS} pixels (got {final[0]}x{final[1]}); "
@@ -74,7 +78,10 @@ def prepare(img: Image.Image, post: PostOptions, tileable: bool = False, crop: s
         mid = (final[0] * 2, final[1] * 2)
         w, h = img.size
         # A tile can only shrink by whole factors; otherwise any 2x stage fits.
-        if w >= mid[0] and h >= mid[1] and (not tileable or (w % mid[0] == 0 and h % mid[1] == 0)):
+        from .tiling import axes
+
+        wy, wx = axes(tileable)
+        if w >= mid[0] and h >= mid[1] and not (wx and w % mid[0]) and not (wy and h % mid[1]):
             img = crisp_mod.simplify(downscale(img, mid, post.resample, tileable), tileable)
     img = downscale(img, final, post.resample, tileable)
     if post.crisp:

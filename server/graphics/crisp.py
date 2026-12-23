@@ -14,21 +14,21 @@ from typing import Callable
 import numpy as np
 from PIL import Image, ImageFilter
 
+from .tiling import axes, tile_around
+
 MEDIAN = 5             # at 2x final size: removes detail under ~1 final pixel
 LOCAL_CONTRAST = (4, 80)  # UnsharpMask radius/percent: shapes stand apart
 EDGE_SHARPEN = (1, 60)    # UnsharpMask radius/percent: crisp shape edges
 
 
-def _filtered(img: Image.Image, f: Callable[[Image.Image], Image.Image], wrap: bool) -> Image.Image:
-    """Apply ``f`` to the RGB channels; with ``wrap``, as if the image tiled."""
+def _filtered(img: Image.Image, f: Callable[[Image.Image], Image.Image], wrap) -> Image.Image:
+    """Apply ``f`` to the RGB channels; with ``wrap`` (True or "x"), as if
+    the image tiled along the wrapped axes."""
     rgb = img.convert("RGB")
     if wrap:
         w, h = rgb.size
-        t = Image.new("RGB", (w * 3, h * 3))
-        for y in range(3):
-            for x in range(3):
-                t.paste(rgb, (x * w, y * h))
-        out = f(t).crop((w, h, 2 * w, 2 * h))
+        t, ox, oy = tile_around(rgb, wrap)
+        out = f(t).crop((ox, oy, ox + w, oy + h))
     else:
         out = f(rgb)
     if img.mode == "RGBA":
@@ -56,10 +56,10 @@ def bevel(img: Image.Image, strength: float, wrap: bool) -> Image.Image:
         return img
     height = np.asarray(_filtered(img, lambda t: t.filter(ImageFilter.GaussianBlur(0.7)), wrap).convert("L"),
                         dtype=np.float64)
-    if wrap:
-        upper_left = np.roll(np.roll(height, 1, 0), 1, 1)
-    else:
-        upper_left = np.pad(height, ((1, 0), (1, 0)), mode="edge")[:-1, :-1]
+    wy, wx = axes(wrap)
+    padded = np.pad(height, ((1, 0), (0, 0)), mode="wrap" if wy else "edge")
+    padded = np.pad(padded, ((0, 0), (1, 0)), mode="wrap" if wx else "edge")
+    upper_left = padded[:-1, :-1]
     light = strength * (height - upper_left)
     a = np.asarray(img.convert("RGBA")).astype(np.float64)
     a[..., :3] = np.clip(a[..., :3] + light[..., None], 0, 255)

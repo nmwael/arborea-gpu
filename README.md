@@ -207,6 +207,9 @@ Full contract and design: [GRAPHICS-ENDPOINTS.md](GRAPHICS-ENDPOINTS.md). In sho
   under one final pixel, then restore edges), `bevel 0.8` (lit upper-left rims) and `ramp 8` with
   `dither_strength 0.6`: each material uses at most 8 same-hue shades of your palette, with visible
   ordered dither between them, the AGA-era wall look.
+- **Outdoor areas**: sky panoramas and forest/cliff wall faces with `"tiling": "x"` (wraps left/right only;
+  the horizon is allowed), ground tiles with the default `"tiling": "both"`, and trees, bushes and rocks as
+  sprites with `"kind": "object"`. See GRAPHICS-ENDPOINTS.md, "Outdoor areas".
 - **Sprites** (`/v1/sprites/generate`) render a full-body figure at 832x1216, cut it out with rembg, trim
   it, stand it on the bottom of a transparent `post.size` frame (default 96x96) with binary alpha and an
   optional `post.outline`. Never generate sprites at sprite size: SDXL breaks down well below 1024x1024.

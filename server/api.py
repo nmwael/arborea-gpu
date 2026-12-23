@@ -21,6 +21,7 @@ from .graphics.schemas import (
     single_subject,
     sprite_prompt,
     TEXTURE_NEGATIVE,
+    BAND_NEGATIVE,
     GraphicsResponse,
     PaletteExtractRequest,
     PaletteExtractResponse,
@@ -640,7 +641,7 @@ def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, til
             image_base64=_png_b64(result.image) if req.return_base64 else None,
             master_base64=_png_b64(master) if req.return_base64 and req.return_master else None,
             seam_preview_base64=(
-                _png_b64(seam_preview(result.image))
+                _png_b64(seam_preview(result.image, tileable))
                 if getattr(req, "seam_preview", False) and req.return_base64 else None
             ),
             width=result.image.width,
@@ -692,7 +693,9 @@ def generate_portrait(req: PortraitRequest):
 @app.post("/v1/textures/generate", response_model=GraphicsResponse)
 @serialized
 def generate_texture(req: TextureRequest):
-    return _generate_graphics(req, "/v1/textures/generate", "texture", TEXTURE_NEGATIVE, req.tileable, "none")
+    wrap = req.wrap
+    default_negative = TEXTURE_NEGATIVE if wrap is True else BAND_NEGATIVE
+    return _generate_graphics(req, "/v1/textures/generate", "texture", default_negative, wrap, "none")
 
 
 @app.post("/v1/sprites/generate", response_model=GraphicsResponse)
@@ -704,13 +707,13 @@ def generate_sprite(req: SpriteRequest):
     edge_hits = []
 
     def cut(img):
-        keyed = sprite.cutout(img)
+        keyed = sprite.cutout(img, white=req.kind == "object")
         edge_hits.append(sprite.touches_edge(keyed))
         return sprite.fit(keyed, size, req.margin, req.anchor)
 
     res = _generate_graphics(
         req, "/v1/sprites/generate", "sprite", None, False, "none",
-        guard=lambda p, n: sprite_prompt(p, n, req.single_subject), cut=cut,
+        guard=lambda p, n: sprite_prompt(p, n, req.single_subject, req.kind), cut=cut,
     )
     for i, hit in enumerate(edge_hits):
         if hit:

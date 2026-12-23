@@ -28,20 +28,26 @@ def _resize(img: Image.Image, size: tuple[int, int], method: str) -> Image.Image
     return img.resize(size, RESAMPLE[method])
 
 
-def downscale(img: Image.Image, size: tuple[int, int], method: str = "box", tileable: bool = False) -> Image.Image:
-    """Resize to ``size``. With ``tileable``, filter as if the image repeated
-    in every direction so the result still tiles (edges are not clamped)."""
+def downscale(img: Image.Image, size: tuple[int, int], method: str = "box", tileable=False) -> Image.Image:
+    """Resize to ``size``. With ``tileable`` (True, or "x" for left/right
+    only), filter as if the image repeated along the wrapped axes so the
+    result still tiles there (those edges are not clamped)."""
+    from .tiling import axes
+
     if method not in RESAMPLE:
         raise ValueError(f"unknown resample {method!r}")
     if img.size == size:
         return img.copy()
     if not tileable:
         return _resize(img, size, method)
+    wy, wx = axes(tileable)
     w, h = img.size
     tw, th = size
-    tiled = Image.new(img.mode, (w * 3, h * 3))
-    for ty in range(3):
-        for tx in range(3):
+    nx, ny = (3 if wx else 1), (3 if wy else 1)
+    tiled = Image.new(img.mode, (w * nx, h * ny))
+    for ty in range(ny):
+        for tx in range(nx):
             tiled.paste(img, (tx * w, ty * h))
-    small = _resize(tiled, (tw * 3, th * 3), method)
-    return small.crop((tw, th, tw * 2, th * 2))
+    small = _resize(tiled, (tw * nx, th * ny), method)
+    ox, oy = (tw if wx else 0), (th if wy else 0)
+    return small.crop((ox, oy, ox + tw, oy + th))

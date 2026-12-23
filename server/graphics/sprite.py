@@ -12,8 +12,15 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
+from .palette import srgb_to_oklab
+
 # Opaque islands smaller than this share of the largest one are dropped.
 MIN_ISLAND = 0.02
+# White-key settings (OKLab): border lightness/chroma that counts as a plain
+# white background, and how far from it a background pixel may be.
+WHITE_MIN_L = 0.9
+WHITE_MAX_CHROMA = 0.02
+WHITE_TOLERANCE = 0.05
 # Share of an image edge the cut-out may cover before it's flagged: a figure
 # asked for "with space around it" that reaches the edge is usually a painted
 # backdrop kept by the cut-out, or a figure cut off by the frame.
@@ -43,9 +50,44 @@ def mask(img: Image.Image) -> np.ndarray:
     return np.asarray(m.convert("L")) >= 128
 
 
-def cutout(img: Image.Image) -> Image.Image:
-    """RGBA with the background transparent and stray specks removed."""
+def white_key(img: Image.Image) -> np.ndarray | None:
+    """Pixels that clearly aren't the plain white background. None if the
+    border isn't white."""
+    lab = srgb_to_oklab(np.asarray(img.convert("RGB")))
+    border = np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]])
+    bg = np.median(border, axis=0)
+    if bg[0] < WHITE_MIN_L or np.hypot(bg[1], bg[2]) > WHITE_MAX_CHROMA:
+        return None
+    # Only clearly non-white pixels: white gaps enclosed by branches are left
+    # to the mask model, which sees them as background.
+    return np.linalg.norm(lab - bg, axis=-1) >= WHITE_TOLERANCE
+
+
+def _strip_white_fringe(img: Image.Image, subject: np.ndarray, passes: int = 3) -> np.ndarray:
+    """Drop light, greyish pixels on the outer edge: anti-aliasing against the
+    white background, which turns into white specks along the outline."""
+    lab = srgb_to_oklab(np.asarray(img.convert("RGB")))
+    pale = (lab[..., 0] > 0.8) & (np.hypot(lab[..., 1], lab[..., 2]) < 0.04)
+    for _ in range(passes):
+        edge = subject & ~ndimage.binary_erosion(subject)
+        drop = edge & pale
+        if not drop.any():
+            break
+        subject = subject & ~drop
+    return subject
+
+
+def cutout(img: Image.Image, white: bool = False) -> Image.Image:
+    """RGBA with the background transparent and stray specks removed.
+
+    ``white`` (objects): the mask model drops soft, airy parts such as a tree's
+    foliage, so on a white background the white key is added to its mask."""
     subject = mask(img)
+    if white:
+        keyed = white_key(img)
+        if keyed is not None:
+            subject = subject | keyed
+            subject = _strip_white_fringe(img, subject)
     labels, n = ndimage.label(subject)
     if n:
         sizes = ndimage.sum(subject, labels, range(1, n + 1))

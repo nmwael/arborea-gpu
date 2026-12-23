@@ -17,6 +17,7 @@ import numpy as np
 from scipy import ndimage
 
 from .palette import quantize, srgb_to_oklab
+from .tiling import axes
 
 # Weight of hue distance against lightness distance when picking ramp shades:
 # high, so a ramp stays in one family even if another fits a lightness better.
@@ -91,7 +92,10 @@ def apply(
 
     labels = ((lab[..., 1:][:, :, None] - centres[None, None]) ** 2).sum(-1).argmin(-1)
     # Smooth the group map so single pixels don't hop between materials.
-    labels = ndimage.median_filter(labels, size=3, mode="wrap" if wrap else "nearest")
+    wy, wx = axes(wrap)
+    padded = np.pad(labels, ((1, 1), (0, 0)), mode="wrap" if wy else "edge")
+    padded = np.pad(padded, ((0, 0), (1, 1)), mode="wrap" if wx else "edge")
+    labels = ndimage.median_filter(padded, size=3)[1:-1, 1:-1]
     sample_labels = labels[opaque] if opaque is not None and opaque.any() else labels.reshape(-1)
     share = np.bincount(sample_labels, minlength=len(centres)) / max(len(sample_labels), 1)
     out = np.zeros_like(rgb)

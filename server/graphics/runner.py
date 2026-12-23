@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Optional, Union
 
 from PIL import Image
 
@@ -42,7 +42,7 @@ class Spec:
     style_mode: str = "style"
     structure: Optional[Image.Image] = None
     structure_strength: float = 0.5
-    tileable: bool = False
+    tileable: Union[bool, str] = False  # True, "x" (left/right only) or False
 
 
 @dataclass
@@ -108,7 +108,8 @@ def run(manager, loaded, spec: Spec, device: str) -> Output:
         generator = torch.Generator(device=device).manual_seed(seed)
         with ExitStack() as stack:
             if spec.tileable:
-                stack.enter_context(circular_padding(pipe.unet, pipe.vae, getattr(call, "adapter", None)))
+                stack.enter_context(circular_padding(pipe.unet, pipe.vae, getattr(call, "adapter", None),
+                                                     wrap=spec.tileable))
                 stack.enter_context(vae_tiling_off(pipe.vae))
             out = call(
                 **text,
