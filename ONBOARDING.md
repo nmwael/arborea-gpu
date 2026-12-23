@@ -55,7 +55,8 @@ while encoding, and empties the CUDA cache after each request. Use it when a gam
 |---|---|---|
 | `POST /v1/portraits/generate` | SDXL portrait, bust crop, downscale, palette | yes |
 | `POST /v1/textures/generate` | Seamless SDXL texture (circular padding), optional structure guide (bricks/flagstones/planks or a canny image) and style references | yes |
-| `POST /v1/images/generate` | General-purpose single image | yes |
+| `POST /v1/sprites/generate` | Full-body SDXL figure, background removed (rembg), trimmed and fitted into a transparent frame | yes |
+| `POST /v1/images/generate` | General-purpose single image (warns below 640x640 on SDXL) | yes |
 | `POST /v1/images/postprocess` | Crop, downscale and palette-quantize an existing image | no |
 | `POST /v1/palettes/extract` | Build a palette of N colours (up to 256) from approved art, keeping locked colours | no |
 | `POST /v1/audio/generate` | `engine: music` (MusicGen, ≤30 s) or `sfx` (Stable Audio Open, ≤47 s) | yes |
@@ -93,6 +94,9 @@ server/
     tiling.py     circular padding, seam preview
     templates.py  bricks / flagstones / planks structure guides
     resample.py   bust crop, wrap-aware downscale
+    crisp.py      crisp (median at 2x, then sharpen) and bevel post steps
+    ramp.py       hue-coherent ramps: group hues, one palette ramp per material
+    sprite.py     rembg cut-out, trim and fit into a frame, outline, edge-touch check
     palette.py    OKLab quantize, Bayer / Floyd–Steinberg dither
     retro.py      k-means palette extraction, bit snapping (OCS/ECS), pixel cleanup, GPL export
     postprocess.py  prepare, resolve palette, finish (shared by generate and postprocess)

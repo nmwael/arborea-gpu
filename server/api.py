@@ -19,12 +19,14 @@ from .config import settings
 from .graphics.schemas import (
     PORTRAIT_NEGATIVE,
     single_subject,
+    sprite_prompt,
     TEXTURE_NEGATIVE,
     GraphicsResponse,
     PaletteExtractRequest,
     PaletteExtractResponse,
     PortraitRequest,
     PostprocessRequest,
+    SpriteRequest,
     TextureRequest,
     Variant,
 )
@@ -160,7 +162,8 @@ def models():
             ],
         },
         "graphics": {
-            "endpoints": ["/v1/portraits/generate", "/v1/textures/generate", "/v1/images/postprocess",
+            "endpoints": ["/v1/portraits/generate", "/v1/textures/generate", "/v1/sprites/generate",
+                          "/v1/images/postprocess",
                           "/v1/palettes/extract"],
             "sdxl_vae": settings.sdxl_vae,
             "ip_adapter": f"{settings.ip_adapter_repo}/{settings.ip_adapter_subfolder}/{settings.ip_adapter_weight}",
@@ -247,8 +250,27 @@ def generate_image(req: ImageRequest):
         guidance_scale=req.guidance_scale,
         seconds=round(time.time() - started, 2),
         image_base64=b64,
-        warnings=out.warnings,
+        warnings=out.warnings + _size_warnings(loaded, req.width, req.height),
     )
+
+
+# SDXL was trained around 1024x1024 and breaks down well below that: tiny
+# requests come back as repeated, oversaturated fragments instead of a subject.
+SDXL_MIN_PIXELS = 640 * 640
+
+
+def _size_warnings(loaded, width: int, height: int) -> list[str]:
+    from .graphics import prompts
+
+    if getattr(loaded, "pipe", None) is None or not prompts.is_sdxl(loaded.pipe):
+        return []
+    if width * height >= SDXL_MIN_PIXELS:
+        return []
+    return [
+        f"{width}x{height} is far below SDXL's native ~1024x1024; expect broken, repeated images. "
+        "Generate at an SDXL size and downscale: /v1/sprites/generate for figures, "
+        "/v1/textures/generate for tiles, /v1/portraits/generate for faces."
+    ]
 
 
 def _write_audio_outputs(stem: str, master, master_sr: int, post: Optional[AudioPost], seed: int):
@@ -542,7 +564,7 @@ def _structure(req) -> tuple[Optional[object], Optional[dict]]:
 
 
 def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, tileable: bool, crop: str,
-                       guard=None):
+                       guard=None, cut=None):
     from .graphics import postprocess, recipe, retro, runner
     from .graphics.tiling import seam_preview
 
@@ -550,7 +572,8 @@ def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, til
     # Validate the post block before spending GPU time on it.
     try:
         postprocess.load_palette(req.post)
-        postprocess.check_size(req.post, (req.width, req.height), tileable, crop)
+        if cut is None:  # a cut-out's size is only known after generation
+            postprocess.check_size(req.post, (req.width, req.height), tileable, crop)
     except postprocess.PostprocessError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
@@ -597,10 +620,11 @@ def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, til
         stem = f"{stem}-{secrets.token_hex(2)}"
 
     try:
-        prepared = [postprocess.prepare(m, req.post, tileable, crop) for m in out.images]
+        sources = [cut(m) for m in out.images] if cut is not None else out.images
+        prepared = [postprocess.prepare(m, req.post, tileable, crop) for m in sources]
         palette = postprocess.resolve_palette(req.post, prepared)
         results = [postprocess.finish(p, req.post, palette, tileable) for p in prepared]
-    except postprocess.PostprocessError as e:
+    except (postprocess.PostprocessError, ValueError) as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
     variants = []
@@ -669,6 +693,32 @@ def generate_portrait(req: PortraitRequest):
 @serialized
 def generate_texture(req: TextureRequest):
     return _generate_graphics(req, "/v1/textures/generate", "texture", TEXTURE_NEGATIVE, req.tileable, "none")
+
+
+@app.post("/v1/sprites/generate", response_model=GraphicsResponse)
+@serialized
+def generate_sprite(req: SpriteRequest):
+    from .graphics import sprite
+
+    size = (int(req.post.size[0]), int(req.post.size[1]))
+    edge_hits = []
+
+    def cut(img):
+        keyed = sprite.cutout(img)
+        edge_hits.append(sprite.touches_edge(keyed))
+        return sprite.fit(keyed, size, req.margin, req.anchor)
+
+    res = _generate_graphics(
+        req, "/v1/sprites/generate", "sprite", None, False, "none",
+        guard=lambda p, n: sprite_prompt(p, n, req.single_subject), cut=cut,
+    )
+    for i, hit in enumerate(edge_hits):
+        if hit:
+            res.warnings.append(
+                f"variant {i} (seed {res.variants[i].seed}): the cut-out reaches the image edge, so it likely "
+                "kept a painted backdrop or the figure is cut off; prefer another variant"
+            )
+    return res
 
 
 @app.post("/v1/admin/unload")

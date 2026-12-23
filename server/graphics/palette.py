@@ -29,6 +29,15 @@ def _finish(colors: list[tuple[int, int, int]]) -> np.ndarray:
     return np.array(unique, dtype=np.uint8)
 
 
+def parse_colour(value: str) -> tuple[int, int, int]:
+    """One #rrggbb colour."""
+    m = _HEX_RE.match(value.strip())
+    if not m:
+        raise PaletteError(f"not a #rrggbb colour: {value!r}")
+    h = m.group(1)
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
 def parse_hex(values: Iterable[str]) -> np.ndarray:
     colors = []
     for v in values:

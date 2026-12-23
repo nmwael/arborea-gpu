@@ -11,6 +11,7 @@ Local GPU inference server for image and audio generation, built for use with Op
 - `POST /v1/images/generate` — generate a single image from a prompt (general purpose)
 - `POST /v1/portraits/generate` — portraits: bust crop, downscale, palette lock, style references
 - `POST /v1/textures/generate` — seamless textures: tiling, structure guides, palette lock, style references
+- `POST /v1/sprites/generate` — figures cut out of the background (rembg) and fitted into a transparent frame
 - `POST /v1/images/postprocess` — crop/downscale/palette-quantize an existing image (CPU only)
 - `POST /v1/palettes/extract` — build an N-colour palette (up to 256) from approved art, keeping locked colours
 - `POST /v1/audio/generate` — music/ambience (MusicGen) or SFX (Stable Audio Open), Amiga 8-bit standard post
@@ -202,7 +203,13 @@ Full contract and design: [GRAPHICS-ENDPOINTS.md](GRAPHICS-ENDPOINTS.md). In sho
   then downscale and palette-lock it (`post.palette` hex list or `post.palette_gpl` GIMP text).
 - **Textures** (`/v1/textures/generate`) render seamless 960x960 masters (10 x 96; circular padding), optionally
   guided by a generated `bricks` / `flagstones` / `planks` edge map (T2I-Adapter), and downscale with
-  wrap-around filtering so the final tile still tiles.
+  wrap-around filtering so the final tile still tiles. Their standard post adds `crisp` (simplify detail
+  under one final pixel, then restore edges), `bevel 0.8` (lit upper-left rims) and `ramp 8` with
+  `dither_strength 0.6`: each material uses at most 8 same-hue shades of your palette, with visible
+  ordered dither between them, the AGA-era wall look.
+- **Sprites** (`/v1/sprites/generate`) render a full-body figure at 832x1216, cut it out with rembg, trim
+  it, stand it on the bottom of a transparent `post.size` frame (default 96x96) with binary alpha and an
+  optional `post.outline`. Never generate sprites at sprite size: SDXL breaks down well below 1024x1024.
 - **Style references** (`style.references`, both endpoints) lock look and palette via IP-Adapter. Each
   reference must declare `license` (`cc0`, `public-domain`, `own`, `cc-by`) and, unless `own`, a
   `source_url`; everything is written to the output's `recipe.json`.

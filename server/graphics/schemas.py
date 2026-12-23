@@ -1,7 +1,7 @@
 """Request/response models shared by the graphics endpoints."""
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import ClassVar, Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -23,6 +23,23 @@ class PostOptions(BaseModel):
     )
     channel_bits: Literal[8, 4] = Field(default=8, description="8 = 24-bit (AGA), 4 = 12-bit (OCS/ECS).")
     cleanup: bool = Field(default=False, description="Replace isolated stray pixels; keeps checkerboard dither.")
+    crisp: bool = Field(
+        default=False,
+        description="Simplify detail finer than a final pixel before downscaling, then restore edge and "
+                    "local contrast: a big render reads as hand-pixelled art instead of a shrunken photo.",
+    )
+    ramp: Optional[int] = Field(
+        default=None, ge=2, le=32,
+        description="Quantize each material to at most N same-hue shades (a ramp) from the palette, taken "
+                    "from palette/palette_gpl when given, else from the auto palette. Off = nearest colour.",
+    )
+    ramp_hues: Optional[int] = Field(
+        default=None, ge=1, le=3, description="Hue groups (materials) for ramp; omit to let the image decide (1-2).",
+    )
+    bevel: float = Field(default=0.0, ge=0.0, le=3.0, description="Light-from-upper-left rim on edges; 0 = off.")
+    outline: Optional[str] = Field(
+        default=None, description="#rrggbb 1 px outline around opaque pixels (sprites); pick a palette colour.",
+    )
 
     @model_validator(mode="after")
     def _check(self) -> "PostOptions":
@@ -32,6 +49,12 @@ class PostOptions(BaseModel):
             raise ValueError("dither needs a palette")
         if self.cleanup and self.palette is None and self.palette_gpl is None and not self.palette_auto:
             raise ValueError("cleanup needs a palette")
+        if self.ramp and self.palette is None and self.palette_gpl is None and not self.palette_auto:
+            raise ValueError("ramp needs a palette")
+        if self.outline is not None:
+            from .palette import parse_colour
+
+            parse_colour(self.outline)
         if self.size is not None and not all(1 <= s <= MAX_SIDE for s in self.size):
             raise ValueError(f"size must be 1..{MAX_SIDE} per side")
         return self
@@ -123,12 +146,17 @@ STANDARD_POST = {
     "dither_strength": 0.25,
     "cleanup": True,
 }
-_NEEDS_PALETTE = ("dither", "dither_strength", "cleanup")
+_NEEDS_PALETTE = ("dither", "dither_strength", "cleanup", "ramp")
 
 
-def merge_standard_post(given) -> dict:
+# Per-endpoint additions to STANDARD_POST, merged the same way.
+TEXTURE_POST = {"crisp": True, "bevel": 0.8, "ramp": 8, "dither_strength": 0.6}
+SPRITE_POST = {"crisp": True, "alpha": "binary"}
+
+
+def merge_standard_post(given, extra: Optional[dict] = None) -> dict:
     given = dict(given or {})
-    merged = dict(STANDARD_POST)
+    merged = {**STANDARD_POST, **(extra or {})}
     for k, v in given.items():
         if v is None:
             merged.pop(k, None)
@@ -143,6 +171,8 @@ def merge_standard_post(given) -> dict:
 
 
 class _GenerateBase(BaseModel):
+    _endpoint_post: ClassVar[dict] = {}
+
     prompt: str = Field(..., min_length=1)
     negative_prompt: Optional[str] = Field(default=None, description="Omit for the endpoint default; '' for none.")
     style: Optional[StyleOptions] = None
@@ -161,8 +191,8 @@ class _GenerateBase(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _standard_post(cls, data):
-        if isinstance(data, dict) and "post" in data:
-            data = {**data, "post": merge_standard_post(data["post"])}
+        if isinstance(data, dict) and ("post" in data or cls._endpoint_post):
+            data = {**data, "post": merge_standard_post(data.get("post"), cls._endpoint_post)}
         return data
 
     @model_validator(mode="after")
@@ -175,6 +205,8 @@ class _GenerateBase(BaseModel):
 
 
 class TextureRequest(_GenerateBase):
+    _endpoint_post: ClassVar[dict] = TEXTURE_POST
+
     tileable: bool = True
     structure: StructureOptions = Field(default_factory=StructureOptions)
     # 960 = 10 x 96: a seamless tile can only shrink by a whole factor.
@@ -193,6 +225,46 @@ class PortraitRequest(_GenerateBase):
     width: int = Field(default=896, ge=256, le=1536)
     height: int = Field(default=1152, ge=256, le=1536)
     guidance_scale: float = Field(default=6.5, ge=0.0, le=20.0)
+
+
+SPRITE_PREFIX = (
+    "full body, entire figure in frame with space around it, centered, "
+    "isolated on a plain white background, no ground, no shadow, "
+)
+SPRITE_NEGATIVE = (
+    "background scenery, landscape, floor, ground, cast shadow, pedestal, base, platform, plinth, "
+    "cropped, cut off, out of frame, frame, border, text, letters, watermark, signature, blurry, lowres"
+)
+
+
+def sprite_prompt(prompt: str, negative: Optional[str], guard: bool) -> tuple[str, str]:
+    """Sprite framing first, then the single-subject guard (whose prefix then
+    leads the prompt). The sprite negative always applies: the cut-out needs
+    a figure with nothing around it."""
+    prompt = SPRITE_PREFIX + prompt
+    negative = SPRITE_NEGATIVE if not negative else f"{SPRITE_NEGATIVE}, {negative}"
+    return single_subject(prompt, negative) if guard else (prompt, negative)
+
+
+class SpriteRequest(_GenerateBase):
+    """A figure cut out of its background and fitted into a transparent frame
+    of ``post.size`` (default 96x96). Generated at an SDXL-native size: SDXL
+    breaks down well below ~768 px, so never ask it for the sprite size itself."""
+
+    _endpoint_post: ClassVar[dict] = SPRITE_POST
+
+    width: int = Field(default=832, ge=640, le=1536)
+    height: int = Field(default=1216, ge=640, le=1536)
+    guidance_scale: float = Field(default=7.0, ge=0.0, le=20.0)
+    single_subject: bool = True
+    anchor: Literal["bottom", "center"] = Field(default="bottom", description="bottom = stands on the frame floor.")
+    margin: int = Field(default=2, ge=0, le=32, description="Free pixels around the figure at final size.")
+
+    @model_validator(mode="after")
+    def _needs_size(self) -> "SpriteRequest":
+        if self.post.size is None:
+            raise ValueError("sprites need post.size (the frame), e.g. [96, 96]")
+        return self
 
 
 class PostprocessRequest(BaseModel):

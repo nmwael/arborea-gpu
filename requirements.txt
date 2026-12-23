@@ -12,3 +12,5 @@ Pillow>=10.0.0
 huggingface_hub>=0.24.0
 numpy>=1.26
 torchsde>=0.2.6
+rembg>=2.0.60
+onnxruntime>=1.18

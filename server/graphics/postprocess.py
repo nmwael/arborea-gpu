@@ -7,7 +7,9 @@ from typing import Optional
 import numpy as np
 from PIL import Image
 
+from . import crisp as crisp_mod
 from . import palette as pal
+from . import ramp
 from . import retro
 from .resample import bust_crop, downscale
 from .schemas import PostOptions
@@ -65,8 +67,20 @@ def prepare(img: Image.Image, post: PostOptions, tileable: bool = False, crop: s
     if crop == "bust":
         img = bust_crop(img)
     check_size(post, img.size, tileable, "none")
-    if post.size is not None:
-        img = downscale(img, (int(post.size[0]), int(post.size[1])), post.resample, tileable)
+    if post.size is None:
+        return img
+    final = (int(post.size[0]), int(post.size[1]))
+    if post.crisp:
+        mid = (final[0] * 2, final[1] * 2)
+        w, h = img.size
+        # A tile can only shrink by whole factors; otherwise any 2x stage fits.
+        if w >= mid[0] and h >= mid[1] and (not tileable or (w % mid[0] == 0 and h % mid[1] == 0)):
+            img = crisp_mod.simplify(downscale(img, mid, post.resample, tileable), tileable)
+    img = downscale(img, final, post.resample, tileable)
+    if post.crisp:
+        img = crisp_mod.sharpen(img, tileable)
+    if post.bevel:
+        img = crisp_mod.bevel(img, post.bevel, tileable)
     return img
 
 
@@ -104,12 +118,25 @@ def finish(img: Image.Image, post: PostOptions, colours: Optional[np.ndarray], t
         alpha[:] = np.where(alpha >= 128, 255, 0)
 
     cleaned = 0
-    if colours is not None:
+    if colours is not None and post.ramp:
+        # Ramps come from the client's own palette when there is one (the game
+        # palette), otherwise from the resolved (auto) palette.
+        source = load_palette(post)
+        source = retro.snap_bits(source, post.channel_bits) if source is not None else colours
+        rgb = ramp.apply(rgb, source, post.ramp, post.ramp_hues, post.dither, post.dither_strength,
+                         tileable, alpha > 0)
+        if post.cleanup:
+            rgb, cleaned = retro.cleanup(rgb, wrap=tileable)
+    elif colours is not None:
         rgb = pal.quantize(rgb, colours, post.dither, post.dither_strength, wrap=tileable)
         if post.cleanup:
             rgb, cleaned = retro.cleanup(rgb, wrap=tileable)
 
     out = np.dstack([rgb, alpha]).astype(np.uint8)
+    if post.outline is not None:
+        from .sprite import outline
+
+        out = np.asarray(outline(Image.fromarray(out, "RGBA"), pal.parse_colour(post.outline)))
     opaque = out[..., 3] > 0
     used = pal.colors_used(out[..., :3][opaque]) if opaque.any() else 0
     return Result(image=Image.fromarray(out, "RGBA"), colors_used=used, cleaned=cleaned)

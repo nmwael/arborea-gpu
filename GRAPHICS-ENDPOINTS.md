@@ -153,6 +153,32 @@ Default texture negative prompt (server-side and generic, because it describes t
 
 `crop: bust` is a fixed geometric crop: a square of full width, anchored 8% from the top. It needs no face detector. Clients that want a different crop send `none` and do it themselves, or call `/v1/images/postprocess`.
 
+### `POST /v1/sprites/generate`
+
+```jsonc
+{
+  "prompt": "string",                 // the creature brief; framing words are added by the server
+  "negative_prompt": "string|null",   // added after the sprite negative, never replacing it
+  "post": { "size": [96, 96], "palette_gpl": "...", "outline": "#0e0d0c" },
+  "width": 832, "height": 1216,       // SDXL-native render (min 640); never ask SDXL for the sprite size
+  "anchor": "bottom",                 // bottom = feet on the frame floor | center
+  "margin": 2,                        // free pixels around the figure at final size
+  "single_subject": true,
+  "steps": 30, "guidance_scale": 7.0, "seed": 21, "count": 4, "name": "saltwatch-drowned"
+}
+```
+
+A figure cut out of its background and fitted into a transparent `post.size` frame. The pipeline:
+
+1. The prompt is prefixed with `full body, entire figure in frame with space around it, centered, isolated on a plain white background, no ground, no shadow`, then the single-subject guard (see portraits). The sprite negative (`background scenery, floor, ground, cast shadow, pedestal, base, platform, cropped, cut off, …`) always applies.
+2. SDXL renders at 832x1216. SDXL breaks down far below ~1024x1024: a 256x384 request comes back as repeated, oversaturated fragments. That is what broke the first Saltwatch mob sprites, and `/v1/images/generate` now warns about it.
+3. The background is removed with rembg (`VGI_CUTOUT_MODEL`, default `isnet-general-use`, MIT licence, ONNX on CPU, about 1 s, stored under `models/rembg`). SDXL can't paint a truly flat background (it adds gradients, vignettes and a glow behind the figure), so colour keying was tried and dropped. Specks smaller than 2% of the figure are removed.
+4. The figure is trimmed, scaled to fill the frame minus `margin`, and anchored. The standard post then applies, plus `SPRITE_POST`: `crisp true`, `alpha binary`.
+
+If a cut-out reaches the image edge, the response warns with the variant and seed. That usually means SDXL painted a backdrop shape (an orb, a panel) that the cut-out kept. In a test of 8 Saltwatch mobs, it flagged exactly the 2 bad variants. Ask for `count` 2-4 and pick.
+
+Animation frames are not generated: separate seeds give different creatures.
+
 ### `POST /v1/images/postprocess` (CPU only, no GPU lock)
 
 ```jsonc
@@ -296,4 +322,26 @@ Differences from the design above, and what was learned while building it:
   `size [96, 96]`, `palette_auto 128`, `dither bayer4`, `dither_strength 0.25`, `cleanup true`. `null`
   switches a field off. If no palette is left, the dither/cleanup standards drop out instead of failing.
   The texture master default is 960x960 (10 x 96), because a seamless tile only shrinks by whole factors.
+- **Crisp, bevel, outline (2026-12-23).** A 10x box downscale turned wall masters into grey mush: cracks
+  finer than one final pixel became noise and block edges went soft. `post.crisp` downscales to 2x the
+  final size, runs a 5 px median there (detail under ~1 final pixel goes), downscales, then restores local
+  contrast (unsharp 4 px / 80%) and edges (unsharp 1 px / 60%). `post.bevel` (0-3) adds a light-from-upper-
+  left rim from a lightly blurred lightness map, the raised-block look of hand-pixelled walls. All of it
+  wraps for tiles. `post.outline` (#rrggbb) draws a 1 px 4-neighbourhood outline around opaque pixels after
+  quantizing; pick a palette colour.
+- **Ramps (2026-12-23).** Crisp and bevel still left walls looking like a filtered photo: about 98 near-
+  identical greys and invisible dither. AGA-era walls drew each material from one ramp, a few shades of one
+  hue family, with visible ordered dither between the steps. `post.ramp: N` does that. The image's hues are
+  grouped (`post.ramp_hues` 1-3; omitted = 1, or 2 when two groups lie at least 0.05 apart in OKLab a/b and
+  the smaller holds 15% of pixels, e.g. water against sand, cloud against sky). Each group gets one hue
+  anchor, the palette colour nearest its mean hue near its median lightness, and up to N shades of that
+  family spanning its lightness. Every pixel is quantized within its group's ramp only. Without that, a
+  neutral grey flips between equally close blue slate and brown umber and gives a camouflage mottle. Ramps
+  come from the client's `palette`/`palette_gpl` when given (the game palette), else from the auto palette.
+  On the six Saltwatch textures this gives 5-8 colours each: slate walls, warm stone floors, teal water
+  over sand. Subtle two-tone floors (groups ~0.03 apart) stay one ramp: split, they came out as patches
+  that don't follow the stones. Send `ramp_hues: 2` to force a split.
+- **Endpoint standards** merged over `STANDARD_POST`: textures `TEXTURE_POST` = `crisp true, bevel 0.8,
+  ramp 8, dither_strength 0.6`; sprites `SPRITE_POST` = `crisp true, alpha binary`; portraits
+  unchanged (median would smear faces). Send `null` to switch one off.
   `/v1/images/postprocess` keeps no standard: it does exactly what it is told.

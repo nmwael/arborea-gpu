@@ -41,6 +41,8 @@ class Settings:
     ip_adapter_encoder: str = _env("VGI_IP_ADAPTER_ENCODER", "models/image_encoder")
     t2i_adapter: str = _env("VGI_T2I_ADAPTER", "TencentARC/t2i-adapter-canny-sdxl-1.0")
     t2i_adapter_variant: str = _env("VGI_T2I_ADAPTER_VARIANT", "fp16")
+    # Sprite cut-out: rembg model (MIT, ONNX on CPU, ~1 s per image), stored under models/rembg.
+    cutout_model: str = _env("VGI_CUTOUT_MODEL", "isnet-general-use")
 
     root: Path = Path(_env("VGI_ROOT", str(Path(__file__).resolve().parents[1])))
     hf_home: Path = Path(_env("VGI_HF_HOME", str(Path(__file__).resolve().parents[1] / "models")))
@@ -62,10 +64,11 @@ settings = Settings()
 os.environ["HF_HOME"] = str(settings.hf_home)
 os.environ["HUGGINGFACE_HUB_CACHE"] = str(settings.hf_home / "hub")
 os.environ["TRANSFORMERS_CACHE"] = str(settings.hf_home / "transformers")
+os.environ["U2NET_HOME"] = str(settings.hf_home / "rembg")
 
 settings.output_dir.mkdir(parents=True, exist_ok=True)
 (settings.output_dir / "images").mkdir(parents=True, exist_ok=True)
 (settings.output_dir / "audio").mkdir(parents=True, exist_ok=True)
-for _sub in ("portraits", "textures", "postprocess"):
+for _sub in ("portraits", "textures", "sprites", "postprocess"):
     (settings.output_dir / _sub).mkdir(parents=True, exist_ok=True)
 settings.hf_home.mkdir(parents=True, exist_ok=True)
