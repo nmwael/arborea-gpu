@@ -194,6 +194,8 @@ fingers, arms away from the body, front view and a rim light, and bans hoods, hi
 readable silhouette. `figure` keeps the plain framing (full body on white). `object` is trees, rocks and props.
 `humanoid`/`creature` also brighten the cut-out by `lift` (gamma, default 0.75; set `lift` to override): dark
 figures lose their face and hands at 96 px.
+Both also ask for cel shading with bold dark outlines and flat colours, and sprites default to **no dither** and a
+1 px margin: painterly texture and dither turn into mush on a 96 px figure (measured on drowned and tide-husk).
 
 ```jsonc
 {

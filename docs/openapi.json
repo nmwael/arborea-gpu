@@ -1503,7 +1503,7 @@
             "title": "Lift"
           },
           "margin": {
-            "default": 2,
+            "default": 1,
             "description": "Free pixels around the figure at final size.",
             "maximum": 32.0,
             "minimum": 0.0,

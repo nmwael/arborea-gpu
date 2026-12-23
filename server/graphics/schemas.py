@@ -157,7 +157,8 @@ _NEEDS_PALETTE = ("dither", "dither_strength", "cleanup", "ramp")
 
 # Per-endpoint additions to STANDARD_POST, merged the same way.
 TEXTURE_POST = {"crisp": True, "bevel": 0.8, "ramp": 8, "dither_strength": 0.6}
-SPRITE_POST = {"crisp": True, "alpha": "binary"}
+# No dither on sprites: it reads as noise on a 96 px figure and blurs the face and hands.
+SPRITE_POST = {"crisp": True, "alpha": "binary", "dither": "none"}
 
 
 def merge_standard_post(given, extra: Optional[dict] = None) -> dict:
@@ -275,6 +276,7 @@ SPRITE_NEGATIVE = (
 HUMANOID_PREFIX = (
     "full body, front view, standing facing the viewer, bare face clearly visible with bright glowing eyes, "
     "both hands visible with fingers, arms held slightly away from the body, bright rim light, high contrast, "
+    "cel shaded, bold dark outlines, flat colours, simple clean shapes, "
     "entire figure in frame with space around it, centered, isolated on a plain white background, "
     "no ground, no shadow, "
 )
@@ -284,7 +286,8 @@ HUMANOID_NEGATIVE = (
 )
 CREATURE_PREFIX = (
     "full body, front view, head and bright eyes clearly visible, all limbs visible and separate, strong readable "
-    "silhouette, bright rim light, high contrast, entire creature in frame with space around it, centered, "
+    "silhouette, bright rim light, high contrast, cel shaded, bold dark outlines, flat colours, simple clean shapes, "
+    "entire creature in frame with space around it, centered, "
     "isolated on a plain white background, no ground, no shadow, "
 )
 CREATURE_NEGATIVE = "hidden face, face in shadow, tangled limbs, side view, back view, "
@@ -359,7 +362,7 @@ class SpriteRequest(_GenerateBase):
     )
     flash: str = Field(default="#ffffff", description="#rrggbb the hurt frames flash toward; pick a palette colour.")
     anchor: Literal["bottom", "center"] = Field(default="bottom", description="bottom = stands on the frame floor.")
-    margin: int = Field(default=2, ge=0, le=32, description="Free pixels around the figure at final size.")
+    margin: int = Field(default=1, ge=0, le=32, description="Free pixels around the figure at final size.")
 
     @model_validator(mode="after")
     def _animation(self) -> "SpriteRequest":
