@@ -1,0 +1,109 @@
+"""Item and effect endpoints: framing, keying, frames."""
+import base64
+import io
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw, ImageFilter
+
+import server.api as api
+from server.graphics import effect, runner, sprite
+
+client = TestClient(api.app)
+
+
+class _Loaded:
+    model_id = "stub/sdxl"
+    kind = "sdxl"
+    ip_adapter = False
+
+
+def _glow_on_black(spec):
+    im = Image.new("RGB", (spec.width, spec.height), (0, 0, 0))
+    ImageDraw.Draw(im).ellipse((300, 300, 700, 700), fill=(255, 190, 60))
+    return im.filter(ImageFilter.GaussianBlur(8))
+
+
+def _item_on_white(spec):
+    im = Image.new("RGB", (spec.width, spec.height), (255, 255, 255))
+    ImageDraw.Draw(im).rectangle((450, 150, 570, 850), fill=(90, 90, 100))
+    return im
+
+
+@pytest.fixture
+def stub(monkeypatch):
+    seen = []
+
+    def fake_run(manager, loaded, spec, device):
+        seen.append(spec)
+        make = _glow_on_black if "black" in spec.prompt else _item_on_white
+        return runner.Output([make(spec) for _ in spec.seeds], 12, 1, [], False, False)
+
+    monkeypatch.setattr(runner, "run", fake_run)
+    monkeypatch.setattr(api.manager, "get_image", lambda model=None: _Loaded())
+    monkeypatch.setattr(sprite, "mask", lambda img: np.asarray(img.convert("L")) < 200)
+    return seen
+
+
+def _img(b64):
+    return Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGBA")
+
+
+def test_luma_key_turns_brightness_into_alpha():
+    im = Image.new("RGB", (8, 8), (0, 0, 0))
+    im.putpixel((4, 4), (255, 128, 0))
+    im.putpixel((2, 2), (12, 6, 0))  # dim: background
+    a = np.asarray(effect.luma_key(im))
+    assert a[4, 4, 3] == 255 and tuple(a[4, 4, :3]) == (255, 128, 0)
+    assert a[2, 2, 3] == 0 and a[0, 0, 3] == 0
+
+
+def test_effect_frames_share_one_canvas_and_fade():
+    im = Image.new("RGB", (400, 400), (0, 0, 0))
+    ImageDraw.Draw(im).ellipse((100, 100, 300, 300), fill=(255, 255, 255))
+    k = effect.luma_key(im)
+    for motion in effect.MOTIONS:
+        fr = effect.frames(k, 4, motion)
+        assert [n for n, _ in fr] == ["fx0", "fx1", "fx2", "fx3"]
+        assert len({f.size for _, f in fr}) == 1
+        assert all(f.getbbox() for _, f in fr)
+
+
+def test_item_endpoint_centres_the_item_in_the_frame(stub):
+    r = client.post("/v1/items/generate", json={
+        "prompt": "a steel longsword", "slot": "weapon", "post": {"size": [32, 32]}, "count": 2,
+    })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert "game inventory icon" in body["recipe"]["inputs"]["prompt_used"]
+    assert "diagonally" in body["recipe"]["inputs"]["prompt_used"]
+    assert "hand" in body["recipe"]["inputs"]["negative_prompt_used"]
+    img = _img(body["variants"][0]["image_base64"])
+    assert img.size == (32, 32)
+    a = np.asarray(img)[..., 3]
+    assert set(np.unique(a)) <= {0, 255}
+    ys, xs = np.nonzero(a)
+    assert abs((ys.min() + ys.max()) / 2 - 15.5) <= 2 and abs((xs.min() + xs.max()) / 2 - 15.5) <= 2
+    assert stub[0].width == stub[0].height == 1024
+
+
+def test_effect_endpoint_gives_transparent_frames(stub):
+    r = client.post("/v1/effects/generate", json={
+        "prompt": "a golden sword slash arc", "motion": "wipe", "frames": 4, "post": {"size": [64, 64]},
+    })
+    assert r.status_code == 200, r.text
+    v = r.json()["variants"][0]
+    assert "pure black background" in r.json()["recipe"]["inputs"]["prompt_used"]
+    assert [f["name"] for f in v["frames"]] == ["fx0", "fx1", "fx2", "fx3"]
+    imgs = [_img(f["image_base64"]) for f in v["frames"]]
+    assert all(i.size == (64, 64) for i in imgs)
+    assert all(np.asarray(i)[..., 3].max() == 255 and np.asarray(i)[..., 3].min() == 0 for i in imgs)
+    assert not r.json()["warnings"]
+
+
+def test_effect_warns_when_background_is_not_black(stub, monkeypatch):
+    monkeypatch.setattr(effect, "luma_key", lambda im: Image.new("RGBA", im.size, (255, 255, 255, 255)))
+    r = client.post("/v1/effects/generate", json={"prompt": "x", "frames": 1, "post": {"size": [48, 48]}})
+    assert r.status_code == 200, r.text
+    assert any("reaches the image edge" in w for w in r.json()["warnings"])

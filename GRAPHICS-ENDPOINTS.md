@@ -220,6 +220,24 @@ palette, so nothing jitters between frames. With attack frames the resting figur
 the lunge; ask for idle alone to keep full size. Image-to-image frames with new poses (claws raised) are a
 possible later step; SDXL drifts the creature's look between them.
 
+### `POST /v1/items/generate`
+
+Weapons, shields, armour, helmets, consumables, keys, scrolls and spell icons: one item cut out of a white
+background (same cut-out as object sprites) and centred in a transparent frame, default `post.size` 96 (use 32 or
+48 for inventory icons). `slot` steers framing: weapons and tools lie diagonally, tip up and right. Rendered at
+1024². Prompt the item only ("a steel longsword with a brass crossguard"); the server adds the icon framing and a
+negative against hands, stands and sets. Warns when the cut-out reaches the image edge. `--outline` is
+recommended. Known limit: `slot: spell` emblems often keep a white backing; use an effect for a spell's visual.
+
+### `POST /v1/effects/generate`
+
+Attack, spell and impact effects. SDXL paints the glow on pure black, brightness becomes alpha (colour kept at full
+brightness, like an additive layer), and one image becomes `frames` frames (1-6, named `fx0`...) with a `motion`:
+`grow` (swells and dissolves: impacts, bursts), `wipe` (revealed left to right: slashes) or `rise` (drifts up:
+fire, heal). Frames share one canvas, fit and palette; the sheet is written next to them. Default `post.size` 96;
+use 48-64. Warns when the effect reaches the image edge (background not black). Pick variants: some come out as
+repeated patterns or keep a white mass.
+
 ### `POST /v1/images/postprocess` (CPU only, no GPU lock)
 
 ```jsonc

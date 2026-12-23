@@ -334,6 +334,82 @@ class SpriteRequest(_GenerateBase):
         return self
 
 
+# --- items (weapons, equipment, icons) ----------------------------------------------------------
+ITEM_SLOTS = ("weapon", "shield", "armor", "helmet", "boots", "accessory", "consumable", "tool", "key",
+              "scroll", "spell")
+ITEM_NEGATIVE = (
+    "hand, holding, person, character, mannequin, display stand, table, shelf, scenery, background, "
+    "group, several items, set, collection, cropped, cut off, text, letters, watermark, frame, border, blurry"
+)
+# Weapons and tools read best lying diagonally, which also fills a square icon.
+ITEM_ORIENT = {"weapon": ", lying diagonally, tip pointing up and right", "tool": ", lying diagonally"}
+
+
+def item_prompt(prompt: str, negative: Optional[str], guard: bool, slot: str) -> tuple[str, str]:
+    """Item icon framing: one item, subject first, plain white background (the cut-out needs nothing around it)."""
+    negative = ITEM_NEGATIVE if not negative else f"{ITEM_NEGATIVE}, {negative}"
+    head = "game inventory icon, single isolated item, " if guard else "game inventory icon, "
+    style = ", spell icon, symbolic emblem" if slot == "spell" else ""
+    return head + prompt + style + ITEM_ORIENT.get(slot, "") + OBJECT_TAIL, negative
+
+
+class ItemRequest(_GenerateBase):
+    """A weapon, piece of equipment, consumable or spell icon: one item cut
+    out of its background and fitted into a transparent frame of
+    ``post.size`` (default 96x96; use 32 or 48 for inventory icons). Generated at 1024x1024."""
+
+    _endpoint_post: ClassVar[dict] = SPRITE_POST
+
+    width: int = Field(default=1024, ge=640, le=1536)
+    height: int = Field(default=1024, ge=640, le=1536)
+    guidance_scale: float = Field(default=7.0, ge=0.0, le=20.0)
+    single_subject: bool = True
+    slot: Literal["weapon", "shield", "armor", "helmet", "boots", "accessory", "consumable", "tool", "key",
+                  "scroll", "spell"] = Field(
+        default="weapon", description="What it is: steers orientation and framing (weapons lie diagonally).",
+    )
+    margin: int = Field(default=1, ge=0, le=16, description="Free pixels around the item at final size.")
+
+
+
+# --- effects (attack, spell and impact animations) -----------------------------------------------
+EFFECT_NEGATIVE = (
+    "person, character, creature, face, hand, weapon, sword, text, letters, watermark, ground, floor, scenery, "
+    "landscape, sky, smoke on white, white background, grey background, frame, border, several effects, cropped"
+)
+
+
+def effect_prompt(prompt: str, negative: Optional[str]) -> tuple[str, str]:
+    """A glowing effect alone on pure black: its brightness becomes its alpha."""
+    negative = EFFECT_NEGATIVE if not negative else f"{EFFECT_NEGATIVE}, {negative}"
+    return (
+        f"visual effect, {prompt}, glowing, bright, centered, the whole effect in frame with black space around "
+        "it, isolated on a pure black background, nothing behind it, game vfx sprite",
+        negative,
+    )
+
+
+class EffectRequest(_GenerateBase):
+    """An attack, spell or impact effect: a glow on black, keyed to transparency
+    by brightness, fitted into ``post.size`` (default 96x96) and animated into ``frames`` frames
+    (frame names ``fx0``, ``fx1``, ...). Draw it over the target; effects are
+    additive-looking light, so use bright palette colours."""
+
+    _endpoint_post: ClassVar[dict] = SPRITE_POST
+
+    width: int = Field(default=1024, ge=640, le=1536)
+    height: int = Field(default=1024, ge=640, le=1536)
+    guidance_scale: float = Field(default=7.0, ge=0.0, le=20.0)
+    frames: int = Field(default=4, ge=1, le=6, description="1 = the effect at its peak.")
+    motion: Literal["grow", "wipe", "rise"] = Field(
+        default="grow",
+        description="grow: swells and dissolves (impact, burst). wipe: revealed left to right then dissolves "
+                    "(slash). rise: drifts up and dissolves (fire, heal).",
+    )
+    margin: int = Field(default=1, ge=0, le=16)
+
+
+
 class PostprocessRequest(BaseModel):
     image_base64: str = Field(..., min_length=1, description="PNG (or any Pillow-readable) image.")
     tileable: bool = Field(default=False, description="Treat the image as a seamless tile.")

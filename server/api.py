@@ -20,6 +20,10 @@ from .graphics.schemas import (
     PORTRAIT_NEGATIVE,
     single_subject,
     sprite_prompt,
+    item_prompt,
+    effect_prompt,
+    ItemRequest,
+    EffectRequest,
     TEXTURE_NEGATIVE,
     BAND_NEGATIVE,
     GraphicsResponse,
@@ -163,7 +167,7 @@ def models():
             ],
         },
         "graphics": {
-            "endpoints": ["/v1/portraits/generate", "/v1/textures/generate", "/v1/sprites/generate",
+            "endpoints": ["/v1/portraits/generate", "/v1/textures/generate", "/v1/sprites/generate", "/v1/items/generate", "/v1/effects/generate",
                           "/v1/images/postprocess",
                           "/v1/palettes/extract"],
             "sdxl_vae": settings.sdxl_vae,
@@ -768,6 +772,62 @@ def generate_sprite(req: SpriteRequest):
             res.warnings.append(
                 f"variant {i} (seed {res.variants[i].seed}): the cut-out reaches the image edge, so it likely "
                 "kept a painted backdrop or the figure is cut off; prefer another variant"
+            )
+    return res
+
+
+@app.post("/v1/items/generate", response_model=GraphicsResponse)
+@serialized
+def generate_item(req: ItemRequest):
+    from .graphics import sprite
+
+    size = (int(req.post.size[0]), int(req.post.size[1]))
+    edge_hits = []
+
+    def cut(img):
+        keyed = sprite.cutout(img, white=True)
+        edge_hits.append(sprite.touches_edge(keyed))
+        return sprite.fit(keyed, size, req.margin, "center")
+
+    res = _generate_graphics(
+        req, "/v1/items/generate", "item", None, False, "none",
+        guard=lambda p, n: item_prompt(p, n, req.single_subject, req.slot), cut=cut,
+    )
+    for i, hit in enumerate(edge_hits):
+        if hit:
+            res.warnings.append(
+                f"variant {i} (seed {res.variants[i].seed}): the cut-out reaches the image edge, so it likely "
+                "kept a painted backdrop or the item is cut off; prefer another variant"
+            )
+    return res
+
+
+@app.post("/v1/effects/generate", response_model=GraphicsResponse)
+@serialized
+def generate_effect(req: EffectRequest):
+    from .graphics import effect, sprite
+
+    size = (int(req.post.size[0]), int(req.post.size[1]))
+    edge_hits = []
+
+    def cut(img):
+        keyed = effect.luma_key(img)
+        edge_hits.append(effect.touches_edge(keyed))
+        return keyed
+
+    def frames(keyed):
+        return [(name, sprite.fit(img, size, req.margin, "center", trim=False))
+                for name, img in effect.frames(keyed, req.frames, req.motion)]
+
+    res = _generate_graphics(
+        req, "/v1/effects/generate", "effect", None, False, "none",
+        guard=effect_prompt, cut=cut, frames=frames,
+    )
+    for i, hit in enumerate(edge_hits):
+        if hit:
+            res.warnings.append(
+                f"variant {i} (seed {res.variants[i].seed}): the effect reaches the image edge, so the background "
+                "is probably not black or the effect is cut off; prefer another variant"
             )
     return res
 
