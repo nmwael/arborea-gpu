@@ -589,8 +589,24 @@ def _structure(req) -> tuple[Optional[object], Optional[dict]]:
     return img, {"template": s.template}
 
 
+def _roll_variants(images, seeds, rolls):
+    """Each master followed by copies rolled by half its size (same material, still seamless)."""
+    from PIL import ImageChops
+
+    out_images, out_seeds = [], []
+    for img, seed in zip(images, seeds):
+        out_images.append(img)
+        out_seeds.append(seed)
+        for r in rolls:
+            dx = img.width // 2 if "x" in r else 0
+            dy = img.height // 2 if "y" in r else 0
+            out_images.append(ImageChops.offset(img, dx, dy))
+            out_seeds.append(seed)
+    return out_images, out_seeds
+
+
 def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, tileable: bool, crop: str,
-                       guard=None, cut=None, frames=None):
+                       guard=None, cut=None, frames=None, rolls=None):
     from .graphics import postprocess, recipe, retro, runner
     from .graphics.tiling import seam_preview
 
@@ -638,6 +654,9 @@ def _generate_graphics(req, endpoint: str, kind: str, default_negative: str, til
         raise HTTPException(status_code=422, detail=str(e)) from e
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"{kind} generation failed: {e}") from e
+
+    if rolls:
+        out.images, seeds = _roll_variants(out.images, seeds, rolls)
 
     out_dir = settings.output_dir / f"{kind}s"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -726,7 +745,8 @@ def generate_portrait(req: PortraitRequest):
 def generate_texture(req: TextureRequest):
     wrap = req.wrap
     default_negative = TEXTURE_NEGATIVE if wrap is True else BAND_NEGATIVE
-    return _generate_graphics(req, "/v1/textures/generate", "texture", default_negative, wrap, "none")
+    return _generate_graphics(req, "/v1/textures/generate", "texture", default_negative, wrap, "none",
+                              rolls=req.roll or None)
 
 
 @app.post("/v1/sprites/generate", response_model=GraphicsResponse)

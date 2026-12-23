@@ -131,3 +131,14 @@ def test_humanoid_sprite_is_brightened(stub):
         return a[a[..., 3] > 0][:, :3].mean()
 
     assert mean(bright) > mean(dark)
+
+
+def test_texture_roll_adds_shifted_seamless_variants(stub):
+    r = client.post("/v1/textures/generate", json={"prompt": "stone wall", "seed": 3, "count": 2,
+                                                  "roll": ["x", "xy"], "post": {"size": [48, 48]}})
+    assert r.status_code == 200, r.text
+    v = r.json()["variants"]
+    assert len(v) == 6  # 2 seeds x (tile, rolled x, rolled xy)
+    assert [x["seed"] for x in v] == [3, 3, 3, 4, 4, 4]
+    assert len({x["path"] for x in v}) == 6
+    assert client.post("/v1/textures/generate", json={"prompt": "x", "roll": ["y"], "tiling": "x"}).status_code == 422

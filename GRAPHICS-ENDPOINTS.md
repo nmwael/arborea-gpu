@@ -44,6 +44,11 @@ Adapters load lazily on first use and stay resident. Worst case is SDXL + IP-Ada
 
 ## Endpoints
 
+Machine-readable contract: `GET /openapi.json` (and `/docs`) on the running server, committed as `docs/openapi.json`.
+Regenerate it with `python scripts/export_openapi.py` after changing a model; `tests/test_openapi.py` fails while it is stale.
+Consumers copy it (Arborea: `docs/assets/vgi-openapi.json`).
+
+
 `POST /v1/images/generate` stays as it is, for backward compatibility with the existing Arborea scripts.
 
 ### Shared request blocks

@@ -225,6 +225,21 @@ class TextureRequest(_GenerateBase):
     height: int = Field(default=960, ge=256, le=1536)
     guidance_scale: float = Field(default=6.0, ge=0.0, le=20.0)
     seam_preview: bool = False
+    roll: list[Literal["x", "y", "xy"]] = Field(
+        default_factory=list,
+        description="Extra variants of each generated tile, shifted by half its size along x, y or both. A rolled "
+                    "seamless tile stays seamless, is the same material at the same scale (unlike another seed, "
+                    "which may draw a different material), and breaks up a repeated pattern. Walls (tiling x) "
+                    "support only x. Variants come as tile, tile rolled x, ... for each seed.",
+    )
+
+    @model_validator(mode="after")
+    def _roll_axes(self) -> "TextureRequest":
+        if self.roll and self.wrap is not True and any(r != "x" for r in self.roll):
+            raise ValueError("roll y/xy needs tiling 'both'; use roll ['x'] for a tiling 'x' texture")
+        if self.roll and self.wrap is False:
+            raise ValueError("roll needs a tiling texture")
+        return self
 
     @property
     def wrap(self):

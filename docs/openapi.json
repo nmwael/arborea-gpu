@@ -1,0 +1,2559 @@
+{
+  "components": {
+    "schemas": {
+      "AudioPost": {
+        "properties": {
+          "amiga_filter": {
+            "default": false,
+            "description": "2-pole low-pass at 3275 Hz (Amiga LED filter).",
+            "title": "Amiga Filter",
+            "type": "boolean"
+          },
+          "bits": {
+            "default": 16,
+            "description": "Sample depth; 8 = Amiga Paula.",
+            "enum": [
+              8,
+              16
+            ],
+            "title": "Bits",
+            "type": "integer"
+          },
+          "channels": {
+            "default": "keep",
+            "enum": [
+              "keep",
+              "mono"
+            ],
+            "title": "Channels",
+            "type": "string"
+          },
+          "dither": {
+            "default": true,
+            "description": "TPDF dither when reducing to 8 bits.",
+            "title": "Dither",
+            "type": "boolean"
+          },
+          "fade_in_s": {
+            "default": 0.0,
+            "description": "Ignored when loop is on.",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Fade In S",
+            "type": "number"
+          },
+          "fade_out_s": {
+            "default": 0.0,
+            "description": "Ignored when loop is on.",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Fade Out S",
+            "type": "number"
+          },
+          "format": {
+            "default": "wav",
+            "description": "ogg = Vorbis, small files for the browser.",
+            "enum": [
+              "wav",
+              "ogg"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "loop": {
+            "default": false,
+            "description": "Make the clip loop seamlessly (equal-power crossfade).",
+            "title": "Loop",
+            "type": "boolean"
+          },
+          "loop_crossfade_s": {
+            "default": 0.5,
+            "maximum": 5.0,
+            "minimum": 0.01,
+            "title": "Loop Crossfade S",
+            "type": "number"
+          },
+          "lowpass_hz": {
+            "anyOf": [
+              {
+                "maximum": 20000.0,
+                "minimum": 200.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lowpass Hz"
+          },
+          "normalize_db": {
+            "anyOf": [
+              {
+                "maximum": 0.0,
+                "minimum": -30.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Peak normalise to dBFS.",
+            "title": "Normalize Db"
+          },
+          "sample_rate": {
+            "anyOf": [
+              {
+                "maximum": 48000.0,
+                "minimum": 4000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Resample to this rate.",
+            "title": "Sample Rate"
+          }
+        },
+        "title": "AudioPost",
+        "type": "object"
+      },
+      "AudioPostprocessRequest": {
+        "properties": {
+          "audio_base64": {
+            "description": "WAV, FLAC or OGG.",
+            "minLength": 1,
+            "title": "Audio Base64",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "post": {
+            "$ref": "#/components/schemas/AudioPost",
+            "description": "Merged over STANDARD_AUDIO_POST."
+          },
+          "return_base64": {
+            "default": true,
+            "title": "Return Base64",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "audio_base64"
+        ],
+        "title": "AudioPostprocessRequest",
+        "type": "object"
+      },
+      "AudioRequest": {
+        "properties": {
+          "duration": {
+            "default": 8.0,
+            "description": "Seconds (music up to 30, sfx up to 47).",
+            "exclusiveMinimum": 0.5,
+            "maximum": 47.0,
+            "title": "Duration",
+            "type": "number"
+          },
+          "engine": {
+            "default": "music",
+            "description": "music = MusicGen (VGI_AUDIO_MODEL); sfx = Stable Audio Open (VGI_SFX_MODEL).",
+            "enum": [
+              "music",
+              "sfx"
+            ],
+            "title": "Engine",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "HF model id override.",
+            "title": "Model"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Output file stem (no extension).",
+            "title": "Name"
+          },
+          "negative_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "sfx only; omit for the default.",
+            "title": "Negative Prompt"
+          },
+          "post": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioPost"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Merged over STANDARD_AUDIO_POST (Amiga-era 8-bit, 22.05 kHz); null = raw master only."
+          },
+          "prompt": {
+            "description": "What to generate (music/sfx/ambience).",
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "return_base64": {
+            "default": false,
+            "description": "Include the final file as base64.",
+            "title": "Return Base64",
+            "type": "boolean"
+          },
+          "return_master": {
+            "default": false,
+            "description": "Also include the raw master WAV as base64.",
+            "title": "Return Master",
+            "type": "boolean"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Random seed; omit for random.",
+            "title": "Seed"
+          },
+          "steps": {
+            "default": 100,
+            "description": "sfx only: diffusion steps.",
+            "maximum": 250.0,
+            "minimum": 10.0,
+            "title": "Steps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "AudioRequest",
+        "type": "object"
+      },
+      "AudioResponse": {
+        "properties": {
+          "audio_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Base64"
+          },
+          "bits": {
+            "default": 16,
+            "title": "Bits",
+            "type": "integer"
+          },
+          "duration": {
+            "title": "Duration",
+            "type": "number"
+          },
+          "format": {
+            "default": "wav",
+            "title": "Format",
+            "type": "string"
+          },
+          "loop_seam": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "~1 = continuous loop point (loop only).",
+            "title": "Loop Seam"
+          },
+          "master_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Master Base64"
+          },
+          "master_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Master Path"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "recipe": {
+            "additionalProperties": true,
+            "title": "Recipe",
+            "type": "object"
+          },
+          "sample_rate": {
+            "title": "Sample Rate",
+            "type": "integer"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "path",
+          "model",
+          "duration",
+          "sample_rate",
+          "seed",
+          "seconds"
+        ],
+        "title": "AudioResponse",
+        "type": "object"
+      },
+      "EffectRequest": {
+        "description": "An attack, spell or impact effect: a glow on black, keyed to transparency\nby brightness, fitted into ``post.size`` (default 96x96) and animated into ``frames`` frames\n(frame names ``fx0``, ``fx1``, ...). Draw it over the target; effects are\nadditive-looking light, so use bright palette colours.",
+        "properties": {
+          "count": {
+            "default": 1,
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "frames": {
+            "default": 4,
+            "description": "1 = the effect at its peak.",
+            "maximum": 6.0,
+            "minimum": 1.0,
+            "title": "Frames",
+            "type": "integer"
+          },
+          "guidance_scale": {
+            "default": 7.0,
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Guidance Scale",
+            "type": "number"
+          },
+          "height": {
+            "default": 1024,
+            "maximum": 1536.0,
+            "minimum": 640.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "margin": {
+            "default": 1,
+            "maximum": 16.0,
+            "minimum": 0.0,
+            "title": "Margin",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "motion": {
+            "default": "grow",
+            "description": "grow: swells and dissolves (impact, burst). wipe: revealed left to right then dissolves (slash). rise: drifts up and dissolves (fire, heal).",
+            "enum": [
+              "grow",
+              "wipe",
+              "rise"
+            ],
+            "title": "Motion",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "negative_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omit for the endpoint default; '' for none.",
+            "title": "Negative Prompt"
+          },
+          "post": {
+            "$ref": "#/components/schemas/PostOptions",
+            "description": "Merged over STANDARD_POST (AGA 128 shared, 96x96); null switches a field off."
+          },
+          "prompt": {
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "return_base64": {
+            "default": true,
+            "title": "Return Base64",
+            "type": "boolean"
+          },
+          "return_master": {
+            "default": false,
+            "title": "Return Master",
+            "type": "boolean"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Variant i uses seed + i; omit for random.",
+            "title": "Seed"
+          },
+          "steps": {
+            "default": 30,
+            "maximum": 80.0,
+            "minimum": 1.0,
+            "title": "Steps",
+            "type": "integer"
+          },
+          "style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StyleOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "width": {
+            "default": 1024,
+            "maximum": 1536.0,
+            "minimum": 640.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "EffectRequest",
+        "type": "object"
+      },
+      "Frame": {
+        "properties": {
+          "image_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Base64"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path"
+        ],
+        "title": "Frame",
+        "type": "object"
+      },
+      "GraphicsResponse": {
+        "properties": {
+          "attributions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Attributions",
+            "type": "array"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "palette": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The palette all variants were mapped to.",
+            "title": "Palette"
+          },
+          "recipe": {
+            "additionalProperties": true,
+            "title": "Recipe",
+            "type": "object"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/Variant"
+            },
+            "title": "Variants",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "variants",
+          "recipe",
+          "seconds"
+        ],
+        "title": "GraphicsResponse",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ImageRequest": {
+        "properties": {
+          "guidance_scale": {
+            "default": 7.5,
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Guidance Scale",
+            "type": "number"
+          },
+          "height": {
+            "default": 1024,
+            "maximum": 1536.0,
+            "minimum": 256.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "HF model id override.",
+            "title": "Model"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Output file stem (no extension).",
+            "title": "Name"
+          },
+          "negative_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "blurry, lowres, bad anatomy, deformed, watermark, text, logo, signature, extra limbs",
+            "description": "What to avoid.",
+            "title": "Negative Prompt"
+          },
+          "prompt": {
+            "description": "What to generate.",
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "return_base64": {
+            "default": false,
+            "description": "Include base64 PNG in response.",
+            "title": "Return Base64",
+            "type": "boolean"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Random seed; omit for random.",
+            "title": "Seed"
+          },
+          "steps": {
+            "default": 30,
+            "maximum": 80.0,
+            "minimum": 1.0,
+            "title": "Steps",
+            "type": "integer"
+          },
+          "width": {
+            "default": 768,
+            "maximum": 1536.0,
+            "minimum": 256.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "ImageRequest",
+        "type": "object"
+      },
+      "ImageResponse": {
+        "properties": {
+          "guidance_scale": {
+            "title": "Guidance Scale",
+            "type": "number"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "image_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Base64"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "path",
+          "model",
+          "seed",
+          "width",
+          "height",
+          "steps",
+          "guidance_scale",
+          "seconds"
+        ],
+        "title": "ImageResponse",
+        "type": "object"
+      },
+      "ItemRequest": {
+        "description": "A weapon, piece of equipment, consumable or spell icon: one item cut\nout of its background and fitted into a transparent frame of\n``post.size`` (default 96x96; use 32 or 48 for inventory icons). Generated at 1024x1024.",
+        "properties": {
+          "count": {
+            "default": 1,
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "guidance_scale": {
+            "default": 7.0,
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Guidance Scale",
+            "type": "number"
+          },
+          "height": {
+            "default": 1024,
+            "maximum": 1536.0,
+            "minimum": 640.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "margin": {
+            "default": 1,
+            "description": "Free pixels around the item at final size.",
+            "maximum": 16.0,
+            "minimum": 0.0,
+            "title": "Margin",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "negative_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omit for the endpoint default; '' for none.",
+            "title": "Negative Prompt"
+          },
+          "post": {
+            "$ref": "#/components/schemas/PostOptions",
+            "description": "Merged over STANDARD_POST (AGA 128 shared, 96x96); null switches a field off."
+          },
+          "prompt": {
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "return_base64": {
+            "default": true,
+            "title": "Return Base64",
+            "type": "boolean"
+          },
+          "return_master": {
+            "default": false,
+            "title": "Return Master",
+            "type": "boolean"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Variant i uses seed + i; omit for random.",
+            "title": "Seed"
+          },
+          "single_subject": {
+            "default": true,
+            "title": "Single Subject",
+            "type": "boolean"
+          },
+          "slot": {
+            "default": "weapon",
+            "description": "What it is: steers orientation and framing (weapons lie diagonally).",
+            "enum": [
+              "weapon",
+              "shield",
+              "armor",
+              "helmet",
+              "boots",
+              "accessory",
+              "consumable",
+              "tool",
+              "key",
+              "scroll",
+              "spell"
+            ],
+            "title": "Slot",
+            "type": "string"
+          },
+          "steps": {
+            "default": 30,
+            "maximum": 80.0,
+            "minimum": 1.0,
+            "title": "Steps",
+            "type": "integer"
+          },
+          "style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StyleOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "width": {
+            "default": 1024,
+            "maximum": 1536.0,
+            "minimum": 640.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "ItemRequest",
+        "type": "object"
+      },
+      "PaletteExtractRequest": {
+        "properties": {
+          "channel_bits": {
+            "default": 8,
+            "enum": [
+              8,
+              4
+            ],
+            "title": "Channel Bits",
+            "type": "integer"
+          },
+          "colors": {
+            "maximum": 256.0,
+            "minimum": 2.0,
+            "title": "Colors",
+            "type": "integer"
+          },
+          "images_base64": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "title": "Images Base64",
+            "type": "array"
+          },
+          "name": {
+            "default": "VGI palette",
+            "maxLength": 80,
+            "title": "Name",
+            "type": "string"
+          },
+          "palette": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Locked #rrggbb colours kept as-is.",
+            "title": "Palette"
+          },
+          "palette_gpl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Locked colours as GIMP .gpl text.",
+            "title": "Palette Gpl"
+          },
+          "working_size": {
+            "default": 256,
+            "description": "Images are reduced to this longest side.",
+            "maximum": 1024.0,
+            "minimum": 16.0,
+            "title": "Working Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "images_base64",
+          "colors"
+        ],
+        "title": "PaletteExtractRequest",
+        "type": "object"
+      },
+      "PaletteExtractResponse": {
+        "properties": {
+          "colors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Colors",
+            "type": "array"
+          },
+          "gpl": {
+            "title": "Gpl",
+            "type": "string"
+          },
+          "images_sha256": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Images Sha256",
+            "type": "array"
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "integer"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "colors",
+          "gpl",
+          "locked",
+          "images_sha256"
+        ],
+        "title": "PaletteExtractResponse",
+        "type": "object"
+      },
+      "PortraitRequest": {
+        "properties": {
+          "count": {
+            "default": 1,
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "crop": {
+            "default": "bust",
+            "enum": [
+              "bust",
+              "none"
+            ],
+            "title": "Crop",
+            "type": "string"
+          },
+          "guidance_scale": {
+            "default": 6.5,
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Guidance Scale",
+            "type": "number"
+          },
+          "height": {
+            "default": 1152,
+            "maximum": 1536.0,
+            "minimum": 256.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "negative_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omit for the endpoint default; '' for none.",
+            "title": "Negative Prompt"
+          },
+          "post": {
+            "$ref": "#/components/schemas/PostOptions",
+            "description": "Merged over STANDARD_POST (AGA 128 shared, 96x96); null switches a field off."
+          },
+          "prompt": {
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "return_base64": {
+            "default": true,
+            "title": "Return Base64",
+            "type": "boolean"
+          },
+          "return_master": {
+            "default": false,
+            "title": "Return Master",
+            "type": "boolean"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Variant i uses seed + i; omit for random.",
+            "title": "Seed"
+          },
+          "single_subject": {
+            "default": true,
+            "description": "Steer away from character sheets and multi-view collages: one figure per image.",
+            "title": "Single Subject",
+            "type": "boolean"
+          },
+          "steps": {
+            "default": 30,
+            "maximum": 80.0,
+            "minimum": 1.0,
+            "title": "Steps",
+            "type": "integer"
+          },
+          "style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StyleOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "width": {
+            "default": 896,
+            "maximum": 1536.0,
+            "minimum": 256.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "PortraitRequest",
+        "type": "object"
+      },
+      "PostOptions": {
+        "properties": {
+          "alpha": {
+            "default": "keep",
+            "enum": [
+              "keep",
+              "opaque",
+              "binary"
+            ],
+            "title": "Alpha",
+            "type": "string"
+          },
+          "bevel": {
+            "default": 0.0,
+            "description": "Light-from-upper-left rim on edges; 0 = off.",
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Bevel",
+            "type": "number"
+          },
+          "channel_bits": {
+            "default": 8,
+            "description": "8 = 24-bit (AGA), 4 = 12-bit (OCS/ECS).",
+            "enum": [
+              8,
+              4
+            ],
+            "title": "Channel Bits",
+            "type": "integer"
+          },
+          "cleanup": {
+            "default": false,
+            "description": "Replace isolated stray pixels; keeps checkerboard dither.",
+            "title": "Cleanup",
+            "type": "boolean"
+          },
+          "crisp": {
+            "default": false,
+            "description": "Simplify detail finer than a final pixel before downscaling, then restore edge and local contrast: a big render reads as hand-pixelled art instead of a shrunken photo.",
+            "title": "Crisp",
+            "type": "boolean"
+          },
+          "dither": {
+            "default": "none",
+            "enum": [
+              "none",
+              "bayer4",
+              "bayer8",
+              "fs"
+            ],
+            "title": "Dither",
+            "type": "string"
+          },
+          "dither_strength": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Dither Strength",
+            "type": "number"
+          },
+          "outline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "#rrggbb 1 px outline around opaque pixels (sprites); pick a palette colour.",
+            "title": "Outline"
+          },
+          "palette": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "#rrggbb colours.",
+            "title": "Palette"
+          },
+          "palette_auto": {
+            "anyOf": [
+              {
+                "maximum": 256.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Build an N-colour palette from the images of this call (shared by all variants). A palette/palette_gpl given too is kept as locked colours.",
+            "title": "Palette Auto"
+          },
+          "palette_gpl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Raw GIMP .gpl text.",
+            "title": "Palette Gpl"
+          },
+          "ramp": {
+            "anyOf": [
+              {
+                "maximum": 32.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Quantize each material to at most N same-hue shades (a ramp) from the palette, taken from palette/palette_gpl when given, else from the auto palette. Off = nearest colour.",
+            "title": "Ramp"
+          },
+          "ramp_hues": {
+            "anyOf": [
+              {
+                "maximum": 3.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hue groups (materials) for ramp; omit to let the image decide (1-2).",
+            "title": "Ramp Hues"
+          },
+          "resample": {
+            "default": "box",
+            "enum": [
+              "box",
+              "lanczos",
+              "nearest"
+            ],
+            "title": "Resample",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Final [width, height].",
+            "title": "Size"
+          }
+        },
+        "title": "PostOptions",
+        "type": "object"
+      },
+      "PostprocessRequest": {
+        "properties": {
+          "crop": {
+            "default": "none",
+            "enum": [
+              "none",
+              "bust"
+            ],
+            "title": "Crop",
+            "type": "string"
+          },
+          "image_base64": {
+            "description": "PNG (or any Pillow-readable) image.",
+            "minLength": 1,
+            "title": "Image Base64",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Output file stem.",
+            "title": "Name"
+          },
+          "post": {
+            "$ref": "#/components/schemas/PostOptions"
+          },
+          "return_base64": {
+            "default": true,
+            "title": "Return Base64",
+            "type": "boolean"
+          },
+          "tileable": {
+            "default": false,
+            "description": "Treat the image as a seamless tile.",
+            "title": "Tileable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "image_base64"
+        ],
+        "title": "PostprocessRequest",
+        "type": "object"
+      },
+      "SpriteRequest": {
+        "description": "A figure cut out of its background and fitted into a transparent frame\nof ``post.size`` (default 96x96). Generated at an SDXL-native size: SDXL\nbreaks down well below ~768 px, so never ask it for the sprite size itself.",
+        "properties": {
+          "anchor": {
+            "default": "bottom",
+            "description": "bottom = stands on the frame floor.",
+            "enum": [
+              "bottom",
+              "center"
+            ],
+            "title": "Anchor",
+            "type": "string"
+          },
+          "animation": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "idle",
+                    "attack",
+                    "hurt"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Frames derived from the one figure, e.g. {\"idle\": 2, \"attack\": 3, \"hurt\": 1}: idle sways and breathes (2-4), attack lunges toward the viewer (2-3), hurt recoils with a flash (1-2). All frames share one crop, fit and palette; with attack the idle figure is smaller, to leave room.",
+            "title": "Animation"
+          },
+          "count": {
+            "default": 1,
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "flash": {
+            "default": "#ffffff",
+            "description": "#rrggbb the hurt frames flash toward; pick a palette colour.",
+            "title": "Flash",
+            "type": "string"
+          },
+          "guidance_scale": {
+            "default": 7.0,
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Guidance Scale",
+            "type": "number"
+          },
+          "height": {
+            "default": 1216,
+            "description": "Default 1216 (figure) or 1024 (object).",
+            "maximum": 1536.0,
+            "minimum": 640.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "kind": {
+            "default": "figure",
+            "description": "humanoid = people and humanoid monsters (visible face, eyes, hands); creature = animals and non-humanoid monsters (visible head, eyes, limbs); figure = either, with plain framing; object = trees, rocks, props.",
+            "enum": [
+              "figure",
+              "humanoid",
+              "creature",
+              "object"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lift": {
+            "anyOf": [
+              {
+                "maximum": 1.5,
+                "minimum": 0.3,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Gamma on the figure's colours before the downscale (below 1 brightens). Default 0.75 for humanoid/creature, off for figure/object. Dark figures lose their face and hands at 96 px.",
+            "title": "Lift"
+          },
+          "margin": {
+            "default": 2,
+            "description": "Free pixels around the figure at final size.",
+            "maximum": 32.0,
+            "minimum": 0.0,
+            "title": "Margin",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "negative_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omit for the endpoint default; '' for none.",
+            "title": "Negative Prompt"
+          },
+          "post": {
+            "$ref": "#/components/schemas/PostOptions",
+            "description": "Merged over STANDARD_POST (AGA 128 shared, 96x96); null switches a field off."
+          },
+          "prompt": {
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "return_base64": {
+            "default": true,
+            "title": "Return Base64",
+            "type": "boolean"
+          },
+          "return_master": {
+            "default": false,
+            "title": "Return Master",
+            "type": "boolean"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Variant i uses seed + i; omit for random.",
+            "title": "Seed"
+          },
+          "single_subject": {
+            "default": true,
+            "title": "Single Subject",
+            "type": "boolean"
+          },
+          "steps": {
+            "default": 30,
+            "maximum": 80.0,
+            "minimum": 1.0,
+            "title": "Steps",
+            "type": "integer"
+          },
+          "style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StyleOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "width": {
+            "default": 832,
+            "description": "Default 832 (figure) or 1024 (object).",
+            "maximum": 1536.0,
+            "minimum": 640.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "SpriteRequest",
+        "type": "object"
+      },
+      "StructureOptions": {
+        "properties": {
+          "cols": {
+            "default": 4,
+            "maximum": 32.0,
+            "minimum": 1.0,
+            "title": "Cols",
+            "type": "integer"
+          },
+          "jitter": {
+            "default": 0.15,
+            "maximum": 0.5,
+            "minimum": 0.0,
+            "title": "Jitter",
+            "type": "number"
+          },
+          "rows": {
+            "default": 6,
+            "maximum": 32.0,
+            "minimum": 1.0,
+            "title": "Rows",
+            "type": "integer"
+          },
+          "strength": {
+            "default": 0.5,
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Strength",
+            "type": "number"
+          },
+          "template": {
+            "default": "none",
+            "enum": [
+              "bricks",
+              "flagstones",
+              "planks",
+              "none"
+            ],
+            "title": "Template",
+            "type": "string"
+          },
+          "template_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Client edge map: white lines on black.",
+            "title": "Template Base64"
+          },
+          "template_seed": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Template Seed",
+            "type": "integer"
+          }
+        },
+        "title": "StructureOptions",
+        "type": "object"
+      },
+      "StyleOptions": {
+        "properties": {
+          "mode": {
+            "default": "style",
+            "enum": [
+              "style",
+              "full"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/StyleReference"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "References",
+            "type": "array"
+          },
+          "scale": {
+            "default": 0.6,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Scale",
+            "type": "number"
+          }
+        },
+        "required": [
+          "references"
+        ],
+        "title": "StyleOptions",
+        "type": "object"
+      },
+      "StyleReference": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for cc-by.",
+            "title": "Author"
+          },
+          "image_base64": {
+            "minLength": 1,
+            "title": "Image Base64",
+            "type": "string"
+          },
+          "license": {
+            "description": "Declared licence; the server records it but cannot verify it.",
+            "enum": [
+              "cc0",
+              "public-domain",
+              "own",
+              "cc-by"
+            ],
+            "title": "License",
+            "type": "string"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required unless license is 'own'.",
+            "title": "Source Url"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "weight": {
+            "default": 1.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 10.0,
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "image_base64",
+          "license"
+        ],
+        "title": "StyleReference",
+        "type": "object"
+      },
+      "TextureRequest": {
+        "properties": {
+          "count": {
+            "default": 1,
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "guidance_scale": {
+            "default": 6.0,
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Guidance Scale",
+            "type": "number"
+          },
+          "height": {
+            "default": 960,
+            "maximum": 1536.0,
+            "minimum": 256.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "negative_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omit for the endpoint default; '' for none.",
+            "title": "Negative Prompt"
+          },
+          "post": {
+            "$ref": "#/components/schemas/PostOptions",
+            "description": "Merged over STANDARD_POST (AGA 128 shared, 96x96); null switches a field off."
+          },
+          "prompt": {
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "return_base64": {
+            "default": true,
+            "title": "Return Base64",
+            "type": "boolean"
+          },
+          "return_master": {
+            "default": false,
+            "title": "Return Master",
+            "type": "boolean"
+          },
+          "roll": {
+            "description": "Extra variants of each generated tile, shifted by half its size along x, y or both. A rolled seamless tile stays seamless, is the same material at the same scale (unlike another seed, which may draw a different material), and breaks up a repeated pattern. Walls (tiling x) support only x. Variants come as tile, tile rolled x, ... for each seed.",
+            "items": {
+              "enum": [
+                "x",
+                "y",
+                "xy"
+              ],
+              "type": "string"
+            },
+            "title": "Roll",
+            "type": "array"
+          },
+          "seam_preview": {
+            "default": false,
+            "title": "Seam Preview",
+            "type": "boolean"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Variant i uses seed + i; omit for random.",
+            "title": "Seed"
+          },
+          "steps": {
+            "default": 30,
+            "maximum": 80.0,
+            "minimum": 1.0,
+            "title": "Steps",
+            "type": "integer"
+          },
+          "structure": {
+            "$ref": "#/components/schemas/StructureOptions"
+          },
+          "style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StyleOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tileable": {
+            "default": true,
+            "description": "Old switch: true = tiling both, false = none.",
+            "title": "Tileable",
+            "type": "boolean"
+          },
+          "tiling": {
+            "anyOf": [
+              {
+                "enum": [
+                  "both",
+                  "x",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "both = floors, dungeon walls; x = left/right only (sky panoramas, forest edges, cliffs, hedges: things with a top and a bottom); none. Omit to follow tileable.",
+            "title": "Tiling"
+          },
+          "width": {
+            "default": 960,
+            "maximum": 1536.0,
+            "minimum": 256.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "TextureRequest",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "Variant": {
+        "properties": {
+          "colors_used": {
+            "title": "Colors Used",
+            "type": "integer"
+          },
+          "frames": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Frame"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sprite animation frames, in request order.",
+            "title": "Frames"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "image_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Base64"
+          },
+          "master_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Master Base64"
+          },
+          "master_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Master Path"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "pixels_cleaned": {
+            "default": 0,
+            "title": "Pixels Cleaned",
+            "type": "integer"
+          },
+          "seam_preview_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seam Preview Base64"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "sheet_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "All frames side by side in one PNG strip.",
+            "title": "Sheet Path"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "width",
+          "height",
+          "colors_used"
+        ],
+        "title": "Variant",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Local GPU inference API for image and audio generation (Arborea companion).",
+    "title": "Visual GPU Inference",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/v1/admin/unload": {
+      "post": {
+        "operationId": "unload_v1_admin_unload_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "which",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "title": "Which",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unload"
+      }
+    },
+    "/v1/audio/generate": {
+      "post": {
+        "operationId": "generate_audio_v1_audio_generate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudioRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudioResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Audio"
+      }
+    },
+    "/v1/audio/postprocess": {
+      "post": {
+        "operationId": "postprocess_audio_v1_audio_postprocess_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudioPostprocessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudioResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Postprocess Audio"
+      }
+    },
+    "/v1/effects/generate": {
+      "post": {
+        "operationId": "generate_effect_v1_effects_generate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EffectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphicsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Effect"
+      }
+    },
+    "/v1/images/generate": {
+      "post": {
+        "operationId": "generate_image_v1_images_generate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Image"
+      }
+    },
+    "/v1/images/postprocess": {
+      "post": {
+        "operationId": "postprocess_image_v1_images_postprocess_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostprocessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphicsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Postprocess Image"
+      }
+    },
+    "/v1/items/generate": {
+      "post": {
+        "operationId": "generate_item_v1_items_generate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphicsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Item"
+      }
+    },
+    "/v1/models": {
+      "get": {
+        "operationId": "models_v1_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Models"
+      }
+    },
+    "/v1/palettes/extract": {
+      "post": {
+        "description": "Build an N-colour palette (AGA: up to 256 from 24 bits) from approved art.\nLocked colours (e.g. a game's master palette) are kept; the rest are added\nwhere the art needs them. Deterministic for the same inputs.",
+        "operationId": "extract_palette_v1_palettes_extract_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaletteExtractRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaletteExtractResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Extract Palette"
+      }
+    },
+    "/v1/portraits/generate": {
+      "post": {
+        "operationId": "generate_portrait_v1_portraits_generate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortraitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphicsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Portrait"
+      }
+    },
+    "/v1/sprites/generate": {
+      "post": {
+        "operationId": "generate_sprite_v1_sprites_generate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphicsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Sprite"
+      }
+    },
+    "/v1/textures/generate": {
+      "post": {
+        "operationId": "generate_texture_v1_textures_generate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TextureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphicsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Texture"
+      }
+    }
+  }
+}
