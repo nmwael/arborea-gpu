@@ -68,7 +68,7 @@ class ImageRequest(BaseModel):
     )
     width: int = Field(default=768, ge=256, le=1536)
     height: int = Field(default=1024, ge=256, le=1536)
-    steps: int = Field(default=30, ge=1, le=80)
+    steps: int = Field(default=45, ge=1, le=80)
     guidance_scale: float = Field(default=7.5, ge=0.0, le=20.0)
     seed: Optional[int] = Field(default=None, description="Random seed; omit for random.")
     model: Optional[str] = Field(default=None, description="HF model id override.")

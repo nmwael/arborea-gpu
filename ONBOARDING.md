@@ -68,8 +68,8 @@ The full graphics contract and design are in [GRAPHICS-ENDPOINTS.md](GRAPHICS-EN
 
 ### House standards (applied unless the caller overrides them)
 
-- **Graphics:** "AGA 128 shared, 96 px". Output is 96×96, with an automatic 128-colour palette shared across the
-  batch, Bayer 4×4 dither at 0.25, and stray-pixel cleanup. Masters are 960² (textures) and 896×1152 (portraits).
+- **Graphics:** "AGA 128 shared, 216 px". Output is 216×216, with an automatic 128-colour palette shared across the
+  batch, Bayer 4×4 dither at 0.25, and stray-pixel cleanup. Masters are ~1080² (textures, a whole multiple of the final size) and 896×1152 (portraits).
   In `post`, a field set to `null` removes that part of the standard.
 - **Audio:** "Amiga Paula". 8-bit at 22.05 kHz, peaks normalized to -1 dBFS, WAV by default (`format: ogg` for the browser).
   `post.loop` makes a seamless equal-power loop, and `amiga_filter` applies the 3.3 kHz LED low-pass. `"post": null`

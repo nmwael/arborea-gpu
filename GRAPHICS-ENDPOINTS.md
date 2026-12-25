@@ -124,7 +124,7 @@ What works best with IP-Adapter style mode:
   "style": { ... },
   "post": { ... },
   "width": 1024, "height": 1024,      // master resolution (SDXL native)
-  "steps": 30, "guidance_scale": 6.0,
+  "steps": 45, "guidance_scale": 6.0,
   "seed": 1234,                       // variant i uses seed + i
   "count": 4,                         // 1-8 variants per call
   "name": "saltwatch-wall-stone",
@@ -147,7 +147,7 @@ Default texture negative prompt (server-side and generic, because it describes t
   "single_subject": true,             // one figure per image (see below)
   "post": { "size": [64, 64], "palette_gpl": "...", "dither": "fs" },
   "width": 896, "height": 1152,       // SDXL-native 3:4 bucket (better than 768x1024)
-  "steps": 30, "guidance_scale": 6.5,
+  "steps": 45, "guidance_scale": 6.5,
   "seed": 77, "count": 4,
   "name": "brannoc-tull",
   "return_base64": true, "return_master": true
@@ -206,7 +206,7 @@ arms mostly drop out) and the cut-out may run off the bottom without a warning. 
 {
   "prompt": "string",                 // the creature brief; framing words are added by the server
   "negative_prompt": "string|null",   // added after the sprite negative, never replacing it
-  "post": { "size": [96, 96], "palette_gpl": "...", "outline": "#0e0d0c" },
+  "post": { "size": [216, 216], "palette_gpl": "...", "outline": "#0e0d0c" },
   "width": 832, "height": 1216,       // SDXL-native render (min 640); never ask SDXL for the sprite size
   "anchor": "bottom",                 // bottom = feet on the frame floor | center
   "margin": 2,                        // free pixels around the figure at final size
@@ -214,7 +214,7 @@ arms mostly drop out) and the cut-out may run off the bottom without a warning. 
   "kind": "figure",                   // figure (creatures, people) | object (trees, bushes, rocks, props)
   "animation": { "idle": 2, "attack": 3, "hurt": 1 },  // optional frames derived from the figure
   "flash": "#d1543c",                 // hurt flash colour
-  "steps": 30, "guidance_scale": 7.0, "seed": 21, "count": 4, "name": "saltwatch-drowned"
+  "steps": 45, "guidance_scale": 7.0, "seed": 21, "count": 4, "name": "saltwatch-drowned"
 }
 ```
 
@@ -242,7 +242,7 @@ possible later step; SDXL drifts the creature's look between them.
 ### `POST /v1/items/generate`
 
 Weapons, shields, armour, helmets, consumables, keys, scrolls and spell icons: one item cut out of a white
-background (same cut-out as object sprites) and centred in a transparent frame, default `post.size` 96 (use 32 or
+background (same cut-out as object sprites) and centred in a transparent frame, default `post.size` 216 (use 32 or
 48 for inventory icons). `slot` steers framing: weapons and tools lie diagonally, tip up and right. Rendered at
 1024². Prompt the item only ("a steel longsword with a brass crossguard"); the server adds the icon framing and a
 negative against hands, stands and sets. Warns when the cut-out reaches the image edge. `--outline` is
@@ -395,11 +395,12 @@ Differences from the design above, and what was learned while building it:
   returns `colors` hex and `gpl`). Responses carry the `palette` used. Measured on four portraits: a
   128-colour palette built from them with Arborea's 32 locked removed the red skin smears that the
   32-colour palette caused, at 61-84 colours used per 64x64 portrait.
-- **Standard post (decided 2026-12-22): AGA 128 shared, 96x96.** Both generate endpoints merge the
+- **Standard post (decided 2026-12-22): AGA 128 shared, 216x216.** Both generate endpoints merge the
   request's `post` field by field over `STANDARD_POST` in `server/graphics/schemas.py`:
-  `size [96, 96]`, `palette_auto 128`, `dither bayer4`, `dither_strength 0.25`, `cleanup true`. `null`
+  `size [216, 216]`, `palette_auto 128`, `dither bayer4`, `dither_strength 0.25`, `cleanup true`. `null`
   switches a field off. If no palette is left, the dither/cleanup standards drop out instead of failing.
-  The texture master default is 960x960 (10 x 96), because a seamless tile only shrinks by whole factors.
+  Omit `width`/`height` and the texture master is `post.size` times the whole factor nearest 1080 px (216 -> 1080x1080,
+  64 -> 1088x1088, 384x128 -> 1152x384), because a seamless tile only shrinks by whole factors.
 - **Crisp, bevel, outline (2026-12-23).** A 10x box downscale turned wall masters into grey mush: cracks
   finer than one final pixel became noise and block edges went soft. `post.crisp` downscales to 2x the
   final size, runs a 5 px median there (detail under ~1 final pixel goes), downscales, then restores local

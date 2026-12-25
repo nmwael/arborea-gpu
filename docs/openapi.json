@@ -369,7 +369,7 @@
         "type": "object"
       },
       "EffectRequest": {
-        "description": "An attack, spell or impact effect: a glow on black, keyed to transparency\nby brightness, fitted into ``post.size`` (default 96x96) and animated into ``frames`` frames\n(frame names ``fx0``, ``fx1``, ...). Draw it over the target; effects are\nadditive-looking light, so use bright palette colours.",
+        "description": "An attack, spell or impact effect: a glow on black, keyed to transparency\nby brightness, fitted into ``post.size`` (default 216x216) and animated into ``frames`` frames\n(frame names ``fx0``, ``fx1``, ...). Draw it over the target; effects are\nadditive-looking light, so use bright palette colours.",
         "properties": {
           "count": {
             "default": 1,
@@ -454,7 +454,7 @@
           },
           "post": {
             "$ref": "#/components/schemas/PostOptions",
-            "description": "Merged over STANDARD_POST (AGA 128 shared, 96x96); null switches a field off."
+            "description": "Merged over STANDARD_POST (AGA 128 shared, 216x216); null switches a field off."
           },
           "prompt": {
             "minLength": 1,
@@ -484,7 +484,7 @@
             "title": "Seed"
           },
           "steps": {
-            "default": 30,
+            "default": 45,
             "maximum": 80.0,
             "minimum": 1.0,
             "title": "Steps",
@@ -695,7 +695,7 @@
             "title": "Seed"
           },
           "steps": {
-            "default": 30,
+            "default": 45,
             "maximum": 80.0,
             "minimum": 1.0,
             "title": "Steps",
@@ -787,7 +787,7 @@
         "type": "object"
       },
       "ItemRequest": {
-        "description": "A weapon, piece of equipment, consumable or spell icon: one item cut\nout of its background and fitted into a transparent frame of\n``post.size`` (default 96x96; use 32 or 48 for inventory icons). Generated at 1024x1024.",
+        "description": "A weapon, piece of equipment, consumable or spell icon: one item cut\nout of its background and fitted into a transparent frame of\n``post.size`` (default 216x216; use 32, 48 or 96 for inventory icons). Generated at 1024x1024.",
         "properties": {
           "count": {
             "default": 1,
@@ -854,7 +854,7 @@
           },
           "post": {
             "$ref": "#/components/schemas/PostOptions",
-            "description": "Merged over STANDARD_POST (AGA 128 shared, 96x96); null switches a field off."
+            "description": "Merged over STANDARD_POST (AGA 128 shared, 216x216); null switches a field off."
           },
           "prompt": {
             "minLength": 1,
@@ -908,7 +908,7 @@
             "type": "string"
           },
           "steps": {
-            "default": 30,
+            "default": 45,
             "maximum": 80.0,
             "minimum": 1.0,
             "title": "Steps",
@@ -1120,7 +1120,7 @@
           },
           "post": {
             "$ref": "#/components/schemas/PostOptions",
-            "description": "Merged over STANDARD_POST (AGA 128 shared, 96x96); null switches a field off."
+            "description": "Merged over STANDARD_POST (AGA 128 shared, 216x216); null switches a field off."
           },
           "prompt": {
             "minLength": 1,
@@ -1156,7 +1156,7 @@
             "type": "boolean"
           },
           "steps": {
-            "default": 30,
+            "default": 45,
             "maximum": 80.0,
             "minimum": 1.0,
             "title": "Steps",
@@ -1414,7 +1414,7 @@
         "type": "object"
       },
       "SpriteRequest": {
-        "description": "A figure cut out of its background and fitted into a transparent frame\nof ``post.size`` (default 96x96). Generated at an SDXL-native size: SDXL\nbreaks down well below ~768 px, so never ask it for the sprite size itself.",
+        "description": "A figure cut out of its background and fitted into a transparent frame\nof ``post.size`` (default 216x216). Generated at an SDXL-native size: SDXL\nbreaks down well below ~768 px, so never ask it for the sprite size itself.",
         "properties": {
           "anchor": {
             "default": "bottom",
@@ -1556,7 +1556,7 @@
           },
           "post": {
             "$ref": "#/components/schemas/PostOptions",
-            "description": "Merged over STANDARD_POST (AGA 128 shared, 96x96); null switches a field off."
+            "description": "Merged over STANDARD_POST (AGA 128 shared, 216x216); null switches a field off."
           },
           "prompt": {
             "minLength": 1,
@@ -1591,7 +1591,7 @@
             "type": "boolean"
           },
           "steps": {
-            "default": 30,
+            "default": 45,
             "maximum": 80.0,
             "minimum": 1.0,
             "title": "Steps",
@@ -1804,7 +1804,6 @@
             "type": "number"
           },
           "height": {
-            "default": 960,
             "maximum": 1536.0,
             "minimum": 256.0,
             "title": "Height",
@@ -1846,7 +1845,7 @@
           },
           "post": {
             "$ref": "#/components/schemas/PostOptions",
-            "description": "Merged over STANDARD_POST (AGA 128 shared, 96x96); null switches a field off."
+            "description": "Merged over STANDARD_POST (AGA 128 shared, 216x216); null switches a field off."
           },
           "prompt": {
             "minLength": 1,
@@ -1894,7 +1893,7 @@
             "title": "Seed"
           },
           "steps": {
-            "default": 30,
+            "default": 45,
             "maximum": 80.0,
             "minimum": 1.0,
             "title": "Steps",
@@ -1937,7 +1936,6 @@
             "title": "Tiling"
           },
           "width": {
-            "default": 960,
             "maximum": 1536.0,
             "minimum": 256.0,
             "title": "Width",

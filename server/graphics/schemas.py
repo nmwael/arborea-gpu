@@ -141,12 +141,12 @@ def single_subject(prompt: str, negative: Optional[str]) -> tuple[str, str]:
 
 
 # Standard look for generated graphics: AGA-era (up to 256 colours from 24 bits),
-# here one 128-colour palette shared by all variants of a call, 96x96 final size,
+# here one 128-colour palette shared by all variants of a call, 216x216 final size,
 # light ordered dither and stray-pixel cleanup. Merged field by field into the
 # request's ``post``: send a field to override it, or ``null`` to switch it off.
 # A client palette (palette/palette_gpl) is kept as locked colours inside the 128.
 STANDARD_POST = {
-    "size": [96, 96],
+    "size": [216, 216],
     "palette_auto": 128,
     "dither": "bayer4",
     "dither_strength": 0.25,
@@ -185,9 +185,9 @@ class _GenerateBase(BaseModel):
     style: Optional[StyleOptions] = None
     post: PostOptions = Field(
         default_factory=lambda: PostOptions(**STANDARD_POST),
-        description="Merged over STANDARD_POST (AGA 128 shared, 96x96); null switches a field off.",
+        description="Merged over STANDARD_POST (AGA 128 shared, 216x216); null switches a field off.",
     )
-    steps: int = Field(default=30, ge=1, le=80)
+    steps: int = Field(default=45, ge=1, le=80)
     seed: Optional[int] = Field(default=None, description="Variant i uses seed + i; omit for random.")
     count: int = Field(default=1, ge=1, le=8)
     model: Optional[str] = None
@@ -211,6 +211,17 @@ class _GenerateBase(BaseModel):
         return self
 
 
+def _master_for(sw: int, sh: int, target: int = 1080) -> tuple[int, int]:
+    """Master (w, h) = (sw, sh) x one whole factor k, k nearest to target / max(sw, sh), with both sides
+    in 256..1536 and a multiple of 8 (SDXL). Falls back to 1024x1024 when no factor fits."""
+    base = max(1, round(target / max(sw, sh)))
+    for delta in range(0, 64):
+        for k in (base - delta, base + delta):
+            if k >= 1 and all(256 <= s * k <= 1536 and (s * k) % 8 == 0 for s in (sw, sh)):
+                return sw * k, sh * k
+    return 1024, 1024
+
+
 class TextureRequest(_GenerateBase):
     _endpoint_post: ClassVar[dict] = TEXTURE_POST
 
@@ -221,9 +232,10 @@ class TextureRequest(_GenerateBase):
                     "hedges: things with a top and a bottom); none. Omit to follow tileable.",
     )
     structure: StructureOptions = Field(default_factory=StructureOptions)
-    # 960 = 10 x 96: a seamless tile can only shrink by a whole factor.
-    width: int = Field(default=960, ge=256, le=1536)
-    height: int = Field(default=960, ge=256, le=1536)
+    # Omit width/height and the master is post.size times a whole factor near 1080 px (216 -> 1080,
+    # 64 -> 1088, 384x128 -> 1152x384): a seamless tile can only shrink by a whole factor.
+    width: int = Field(default=None, ge=256, le=1536)
+    height: int = Field(default=None, ge=256, le=1536)
     guidance_scale: float = Field(default=6.0, ge=0.0, le=20.0)
     seam_preview: bool = False
     roll: list[Literal["x", "y", "xy"]] = Field(
@@ -233,6 +245,22 @@ class TextureRequest(_GenerateBase):
                     "which may draw a different material), and breaks up a repeated pattern. Walls (tiling x) "
                     "support only x. Variants come as tile, tile rolled x, ... for each seed.",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _master_from_post(cls, data):
+        if not isinstance(data, dict) or (data.get("width") is not None and data.get("height") is not None):
+            return data
+        post = data.get("post")
+        size = post.get("size") if isinstance(post, dict) else getattr(post, "size", None)
+        sw, sh = tuple(size or STANDARD_POST["size"])[:2]
+        out = dict(data)
+        master = _master_for(sw, sh)
+        if out.get("width") is None:
+            out["width"] = master[0]
+        if out.get("height") is None:
+            out["height"] = master[1]
+        return out
 
     @model_validator(mode="after")
     def _roll_axes(self) -> "TextureRequest":
@@ -348,7 +376,7 @@ OBJECT_NEGATIVE = (
 
 class SpriteRequest(_GenerateBase):
     """A figure cut out of its background and fitted into a transparent frame
-    of ``post.size`` (default 96x96). Generated at an SDXL-native size: SDXL
+    of ``post.size`` (default 216x216). Generated at an SDXL-native size: SDXL
     breaks down well below ~768 px, so never ask it for the sprite size itself."""
 
     _endpoint_post: ClassVar[dict] = SPRITE_POST
@@ -433,7 +461,7 @@ def item_prompt(prompt: str, negative: Optional[str], guard: bool, slot: str) ->
 class ItemRequest(_GenerateBase):
     """A weapon, piece of equipment, consumable or spell icon: one item cut
     out of its background and fitted into a transparent frame of
-    ``post.size`` (default 96x96; use 32 or 48 for inventory icons). Generated at 1024x1024."""
+    ``post.size`` (default 216x216; use 32, 48 or 96 for inventory icons). Generated at 1024x1024."""
 
     _endpoint_post: ClassVar[dict] = SPRITE_POST
 
@@ -468,7 +496,7 @@ def effect_prompt(prompt: str, negative: Optional[str]) -> tuple[str, str]:
 
 class EffectRequest(_GenerateBase):
     """An attack, spell or impact effect: a glow on black, keyed to transparency
-    by brightness, fitted into ``post.size`` (default 96x96) and animated into ``frames`` frames
+    by brightness, fitted into ``post.size`` (default 216x216) and animated into ``frames`` frames
     (frame names ``fx0``, ``fx1``, ...). Draw it over the target; effects are
     additive-looking light, so use bright palette colours."""
 

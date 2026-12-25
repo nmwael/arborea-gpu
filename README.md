@@ -101,7 +101,7 @@ curl -X POST http://127.0.0.1:8188/v1/audio/generate ^
   "negative_prompt": "string (optional)",
   "width": 768,
   "height": 1024,
-  "steps": 30,
+  "steps": 45,
   "guidance_scale": 7.5,
   "seed": null,
   "model": null,
@@ -192,8 +192,8 @@ Container clients also use:
 
 Full contract and design: [GRAPHICS-ENDPOINTS.md](GRAPHICS-ENDPOINTS.md). In short:
 
-- **Standard look (both endpoints): AGA 128 shared, 96x96.** Unless the request overrides it, `post` is
-  `{size: [96, 96], palette_auto: 128, dither: bayer4, dither_strength: 0.25, cleanup: true}`: one
+- **Standard look (both endpoints): AGA 128 shared, 216x216.** Unless the request overrides it, `post` is
+  `{size: [216, 216], palette_auto: 128, dither: bayer4, dither_strength: 0.25, cleanup: true}`: one
   128-colour palette shared by all variants of the call, light ordered dither, stray pixels removed.
   A `palette`/`palette_gpl` you send stays locked inside the 128. Fields merge one by one; `null`
   switches one off (e.g. `"size": null` returns full size). To keep a whole set on one palette across
@@ -201,7 +201,7 @@ Full contract and design: [GRAPHICS-ENDPOINTS.md](GRAPHICS-ENDPOINTS.md). In sho
   `"palette_auto": null`.
 - **Portraits** (`/v1/portraits/generate`) render an SDXL master (default 896x1152), crop a square bust,
   then downscale and palette-lock it (`post.palette` hex list or `post.palette_gpl` GIMP text).
-- **Textures** (`/v1/textures/generate`) render seamless 960x960 masters (10 x 96; circular padding), optionally
+- **Textures** (`/v1/textures/generate`) render seamless masters of `post.size` x a whole factor near 1080 px (216 -> 1080x1080; circular padding), optionally
   guided by a generated `bricks` / `flagstones` / `planks` edge map (T2I-Adapter), and downscale with
   wrap-around filtering so the final tile still tiles. Their standard post adds `crisp` (simplify detail
   under one final pixel, then restore edges), `bevel 0.8` (lit upper-left rims) and `ramp 8` with
@@ -211,7 +211,7 @@ Full contract and design: [GRAPHICS-ENDPOINTS.md](GRAPHICS-ENDPOINTS.md). In sho
   the horizon is allowed), ground tiles with the default `"tiling": "both"`, and trees, bushes and rocks as
   sprites with `"kind": "object"`. See GRAPHICS-ENDPOINTS.md, "Outdoor areas".
 - **Sprites** (`/v1/sprites/generate`) render a full-body figure at 832x1216, cut it out with rembg, trim
-  it, stand it on the bottom of a transparent `post.size` frame (default 96x96) with binary alpha and an
+  it, stand it on the bottom of a transparent `post.size` frame (default 216x216) with binary alpha and an
   optional `post.outline`. `animation` (e.g. `{"idle": 2, "attack": 3, "hurt": 1}`) adds frames derived from the
   one figure: idle sway and breathe, a lunge, a hurt flash; aligned and on one palette. Never generate sprites at
   sprite size: SDXL breaks down well below 1024x1024.

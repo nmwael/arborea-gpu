@@ -54,7 +54,7 @@ def test_texture_standard_uses_ramp_from_client_palette():
     post = TextureRequest(prompt="x", post={"palette": [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in PALETTE]}).post
     assert post.ramp == 8 and post.dither_strength == 0.6
     rng = np.random.default_rng(0)
-    img = Image.fromarray(np.clip(rng.normal(95, 25, (192, 192, 3)), 0, 255).astype(np.uint8))
+    img = Image.fromarray(np.clip(rng.normal(95, 25, (432, 432, 3)), 0, 255).astype(np.uint8))
     res = postprocess.run(img, post, tileable=True)
     assert res.colors_used <= 8
     assert _colours(np.asarray(res.image)[..., :3]) <= {tuple(int(v) for v in c) for c in PALETTE}

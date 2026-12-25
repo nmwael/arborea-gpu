@@ -122,10 +122,10 @@ def test_sprite_endpoint(stub):
     for v in body["variants"]:
         img = Image.open(io.BytesIO(base64.b64decode(v["image_base64"])))
         a = np.asarray(img)
-        assert img.size == (96, 96)
+        assert img.size == (216, 216)
         assert set(np.unique(a[..., 3])) <= {0, 255}  # binary alpha
-        assert a[0, 0, 3] == 0 and a[50, 48, 3] == 255  # transparent corner, opaque figure
-        assert (a[..., 3] == 255).sum() < 96 * 96 * 0.6
+        assert a[0, 0, 3] == 0 and a[112, 108, 3] == 255  # transparent corner, opaque figure
+        assert (a[..., 3] == 255).sum() < 216 * 216 * 0.6
     assert body["recipe"]["request"]["post"]["crisp"] is True
     assert body["warnings"] == []  # the stub figure has space around it
 
@@ -237,7 +237,7 @@ def test_sprite_animation_frames_align_and_share_palette(stub):
     names = [f["name"] for f in v["frames"]]
     assert names == ["idle0", "idle1", "attack0", "attack1", "attack2", "hurt0"]
     imgs = [np.asarray(Image.open(io.BytesIO(base64.b64decode(f["image_base64"])))) for f in v["frames"]]
-    assert all(i.shape == (96, 96, 4) for i in imgs)
+    assert all(i.shape == (216, 216, 4) for i in imgs)
     pal = {tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) for h in r.json()["palette"]}
     for a in imgs:
         assert set(np.unique(a[..., 3])) <= {0, 255}
@@ -250,7 +250,7 @@ def test_sprite_animation_frames_align_and_share_palette(stub):
     assert ta < t0 - 5         # the lunge grows toward the viewer
     assert (imgs[0] != imgs[1]).any()  # idle frames differ
     sheet = Image.open(v["sheet_path"])
-    assert sheet.size == (96 * 6, 96)
+    assert sheet.size == (216 * 6, 216)
 
 
 def test_sprite_animation_rejects_unknown_frame_counts(stub):
