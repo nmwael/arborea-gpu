@@ -392,8 +392,8 @@ Differences from the design above, and what was learned while building it:
   neighbour jump (worst axis, pass at 1.0 or below). A structure guide can put a mortar line right on the
   edge, so comparing with the mean, or at 1024 px even the 98th percentile, flagged correct tiles. Measured
   at 1024 px: correct tiles 0.59–0.77, tiling switched off 1.53–2.19.
-- **Supervisor.** `scripts/supervise-server.ps1` restarts the server after a crash; the Startup entry
-  runs it.
+- **Supervisor.** `vgi.ps1 start` runs the server under a watchdog that restarts it after a crash; the
+  Startup entry (`vgi.ps1 autostart on`) runs it at login.
 - **Retro (AGA-era) palette tools.** `post.palette_auto` (one k-means palette in OKLab per call, shared
   by all variants, with any client palette locked in), `post.cleanup` (isolated-pixel removal that keeps
   checkerboard dither), `post.channel_bits` (4 = 12-bit OCS/ECS), and `POST /v1/palettes/extract`

@@ -21,50 +21,34 @@ Local GPU inference server for image and audio generation, built for use with Op
 
 Outputs are saved to `outputs/` and also returned as file paths.
 
-## Setup (Windows / PowerShell)
+## Setup and run (Windows / PowerShell)
+
+One script does everything: `vgi.ps1`.
 
 ```powershell
 cd E:\arborea-gpu
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-
-# PyTorch (CUDA 12.8 build — required for RTX 50-series / sm_120)
-pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
-
-# Server + model deps
-pip install -r requirements.txt
+.\vgi.ps1 setup      # .venv, CUDA 12.8 PyTorch (RTX 50-series / sm_120), requirements, login autostart
+.\vgi.ps1 start      # server under a watchdog, hidden; reachable from the devcontainer
+.\vgi.ps1 status     # health, listeners, watchdog, autostart, and whether the running server is stale
+.\vgi.ps1 restart    # after changing server code
+.\vgi.ps1 stop
+.\vgi.ps1 logs       # follow server.err.log (or: logs supervisor)
 ```
 
-> If you already have a working CUDA torch install, skip the torch line.
+| Option | Effect |
+| --- | --- |
+| `setup -Dev` | also installs `requirements-dev.txt` (tests) |
+| `setup -NoAutostart` | skip the Startup entry (`.\vgi.ps1 autostart on\|off\|status` any time) |
+| `start -Foreground` | run in this console, no watchdog (development; Ctrl+C stops it) |
+| `start -Full` | use all VRAM (`VGI_LOW_VRAM=0`); the default shares the GPU with a game |
+| `start -LocalOnly` | bind `127.0.0.1` instead of `0.0.0.0` |
+| `-Port N` | any command, for a second server on another port |
+| `stop -WhatIf` | show what would be stopped |
 
-## Run
-
-```powershell
-cd E:\arborea-gpu
-.\.venv\Scripts\Activate.ps1
-python -m server.main
-# or
-.\start-server.ps1
-```
-
-The server listens on `127.0.0.1:8188` by default. Change with `VGI_HOST` / `VGI_PORT`.
-
-### Run for the Arborea devcontainer
-
-To make the API reachable from inside the Arborea devcontainer as
-`http://host.docker.internal:8188`, bind to all host interfaces:
-
-```powershell
-cd E:\arborea-gpu
-.\start-server-devcontainer.ps1
-```
-
-For automatic start after login, run:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
-```
+`start` does nothing if a server already answers on the port; use `restart` to load new code. Any `VGI_*`
+variable already set in the environment wins over the defaults. The server listens on `0.0.0.0:8188`, which the
+Arborea devcontainer reaches as `http://host.docker.internal:8188` (allow inbound TCP 8188 in Windows Firewall if
+asked). Run `python -m server.main` by hand only for debugging.
 
 Then, inside the devcontainer:
 
@@ -242,10 +226,10 @@ python scripts\generate_graphics.py texture --prompt "flat front-on seamless gam
 
 ## Keeping the server running
 
-`install-autostart.ps1` installs a Startup entry that runs `scripts\supervise-server.ps1`. The supervisor
-starts the server, restarts it after a crash (backing off from 5 s to 120 s while it keeps crashing), keeps
-the previous crash's stderr as `server.err.log.1`, and logs to `supervisor.log`. Re-run
-`install-autostart.ps1` after changing `autostart-vgi.cmd`.
+`.\vgi.ps1 start` runs the server under a watchdog (the `supervise` command inside `vgi.ps1`). It restarts the
+server after a crash, backing off from 5 s to 120 s while it keeps crashing, keeps the previous crash's stderr as
+`server.err.log.1`, and logs to `supervisor.log`. `.\vgi.ps1 autostart on` (done by `setup`) runs `start` at login.
+Re-run it after moving or renaming this folder, since the entry holds the absolute path.
 
 ## Tests
 

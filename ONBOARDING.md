@@ -37,11 +37,12 @@ pip install -r requirements.txt -r requirements-dev.txt
 
 ## 3. Run
 
-| How | When |
+| Command | When |
 |---|---|
-| `python -m server.main` or `.\start-server.ps1` | Development. Full VRAM mode (`VGI_LOW_VRAM=0`). |
-| `.\start-server-devcontainer.ps1` | Binds to `0.0.0.0` so the Arborea devcontainer can reach `host.docker.internal:8188`. |
-| `scripts\supervise-server.ps1` (autostart via `install-autostart.ps1`) | Everyday use. A watchdog restarts on crash with backoff, defaults to `VGI_LOW_VRAM=1`, and allows one instance (mutex). Logs: `server.err.log`, `supervisor.log`. |
+| `.\vgi.ps1 setup` | Once: `.venv`, CUDA PyTorch, requirements, login autostart. |
+| `.\vgi.ps1 start` | Everyday use. A watchdog restarts on crash with backoff, binds `0.0.0.0` so the devcontainer reaches `host.docker.internal:8188`, defaults to `VGI_LOW_VRAM=1`, one instance per port. Logs: `server.err.log`, `supervisor.log`. |
+| `.\vgi.ps1 start -Foreground -Full` | Development: this console, full VRAM mode. |
+| `.\vgi.ps1 restart` / `stop` / `status` / `logs` | After changing server code (`status` warns when the running server is older than `server\*.py`). |
 
 Check it: `curl http://127.0.0.1:8188/health` shows the loaded models and VRAM. Free VRAM with
 `POST /v1/admin/unload?which=all|image|audio`.

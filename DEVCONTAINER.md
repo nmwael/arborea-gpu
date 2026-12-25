@@ -6,8 +6,9 @@ port `8188`. From a Docker/Podman devcontainer, reach it via
 
 ## One-time host setup
 
-The API is started with `VGI_HOST=0.0.0.0` and `VGI_ALLOW_NONLOCAL=1` so the
-container can connect. On Windows, allow inbound TCP 8188 for the Docker NAT
+Run `.\vgi.ps1 setup` once and `.\vgi.ps1 start` (see `README.md`). It starts the API with
+`VGI_HOST=0.0.0.0` and `VGI_ALLOW_NONLOCAL=1` so the container can connect, and `.\vgi.ps1 status` tells you if the
+running server is stale. On Windows, allow inbound TCP 8188 for the Docker NAT
 adapter if the firewall prompts.
 
 ## Devcontainer setup
