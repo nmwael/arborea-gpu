@@ -202,6 +202,12 @@ Both also ask for cel shading with bold dark outlines and flat colours, and spri
 and eyes and expression vanish; `upper` makes them readable. Measured: it comes out as head-and-shoulders (hands and
 arms mostly drop out) and the cut-out may run off the bottom without a warning. `crisp` stays on (off is softer).
 
+**Prompt order (humanoid/creature):** the brief comes first and the framing words follow it. CLIP encodes 75 tokens
+per chunk and weighs early tokens most; with the ~100-token framing in front, the brief fell into the second chunk and
+was largely ignored (on one seed a drowned wretch with a hook came back as a glowing woman, a cyborg or a hooded
+close-up). Subject-first follows the brief on most seeds; some seeds still drift (a cyborg appeared on one seed
+whatever the framing wording), so render several candidates (`count`) and pick.
+
 ```jsonc
 {
   "prompt": "string",                 // the creature brief; framing words are added by the server

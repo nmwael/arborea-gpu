@@ -121,6 +121,20 @@ def test_humanoid_and_creature_prompts_ask_for_a_readable_face(stub):
     assert "face clearly visible" not in p  # plain figure framing unchanged
 
 
+def test_figure_prompts_put_the_brief_before_the_framing(stub):
+    """CLIP encodes 75 tokens per chunk and weighs early tokens most: a long framing prefix pushed the brief
+    into chunk 2 and it was ignored (a drowned wretch came back as a glowing woman or a cyborg)."""
+    from server.graphics.schemas import sprite_prompt
+
+    brief = "a drowned saltwater wretch holding a rusted hook"
+    for kind in ("humanoid", "creature"):
+        for framing in ("full", "upper"):
+            p, _ = sprite_prompt(brief, None, True, kind, framing)
+            assert brief in p
+            assert p.index(brief) < p.index("bright rim light") and p.index(brief) < p.index("front view")
+            assert len(p[: p.index(brief)].split()) <= 8  # only the short single-subject guard precedes it
+
+
 def test_humanoid_sprite_is_brightened(stub):
     base = {"prompt": "a sailor", "seed": 1, "post": {"size": [64, 64]}}
     dark = client.post("/v1/sprites/generate", json={**base, "kind": "humanoid", "lift": 1.0}).json()

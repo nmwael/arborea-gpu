@@ -329,6 +329,14 @@ UPPER_FRAMING = "waist-up portrait, head, shoulders, chest and both arms visible
 EXPRESSION = "large bright glowing eyes with clear pupils, expressive menacing face, "
 
 
+def _subject_first(subject: str, framing: str) -> str:
+    """The brief leads, the framing follows. CLIP weighs early tokens most and encodes 75 tokens per chunk, so
+    a ~100-token framing prefix pushed the brief into the second chunk and "bare face, glowing eyes" took over:
+    on one seed a drowned wretch with a hook came back as a glowing woman, a cyborg or a hooded close-up, while the
+    same words subject-first followed the brief (objects already do this, see sprite_prompt)."""
+    return f"{subject}, {framing.rstrip(', ')}"
+
+
 def sprite_prompt(prompt: str, negative: Optional[str], guard: bool, kind: str = "figure",
                   framing: str = "full") -> tuple[str, str]:
     """Sprite framing first, then the single-subject guard (whose prefix then
@@ -346,12 +354,12 @@ def sprite_prompt(prompt: str, negative: Optional[str], guard: bool, kind: str =
         if framing == "upper":
             prefix = prefix.replace("full body, front view, standing facing the viewer,", "front view, facing the viewer, " + UPPER_FRAMING)
             prefix = prefix.replace("both hands visible with fingers, arms held slightly away from the body, ", "")
-        prompt, base_neg = prefix + EXPRESSION + prompt, HUMANOID_NEGATIVE + SPRITE_NEGATIVE
+        prompt, base_neg = _subject_first(prompt, prefix + EXPRESSION), HUMANOID_NEGATIVE + SPRITE_NEGATIVE
     elif kind == "creature":
         prefix = CREATURE_PREFIX
         if framing == "upper":
             prefix = prefix.replace("full body, front view,", "front view, " + UPPER_FRAMING)
-        prompt, base_neg = prefix + EXPRESSION + prompt, CREATURE_NEGATIVE + SPRITE_NEGATIVE
+        prompt, base_neg = _subject_first(prompt, prefix + EXPRESSION), CREATURE_NEGATIVE + SPRITE_NEGATIVE
     else:
         prompt, base_neg = SPRITE_PREFIX + prompt, SPRITE_NEGATIVE
     negative = base_neg if not negative else f"{base_neg}, {negative}"
