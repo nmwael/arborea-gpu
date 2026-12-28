@@ -4,12 +4,22 @@ from __future__ import annotations
 import numpy as np
 
 MUSIC_MAX_S = 30.0
+ACE_MAX_S = 47.0  # the API caps duration at 47 s; ACE-Step itself can go longer
+ACE_STEPS = 8  # the turbo checkpoint is distilled for 8 steps
 SFX_MAX_S = 47.0  # Stable Audio Open's limit (~47.5 s)
 SFX_NEGATIVE = "low quality, distorted, muffled, noise, music"
 
 
 def is_sfx_model(model_id: str) -> bool:
     return "stable-audio" in model_id.lower()
+
+
+def is_ace_model(model_id: str) -> bool:
+    return "ace-step" in model_id.lower() or "acestep" in model_id.lower()
+
+
+def music_limit(model_id: str) -> float:
+    return ACE_MAX_S if is_ace_model(model_id) else MUSIC_MAX_S
 
 
 def generate_music(loaded, prompt: str, duration: float, seed: int, device: str):
@@ -34,6 +44,25 @@ def generate_music(loaded, prompt: str, duration: float, seed: int, device: str)
     elif getattr(loaded.model.config, "sampling_rate", None):
         sr = int(loaded.model.config.sampling_rate)
     return _peak(audio), sr
+
+
+def generate_ace(loaded, prompt: str, lyrics: str, duration: float, seed: int, device: str):
+    """ACE-Step 1.5 (diffusers AceStepPipeline): stereo, 48 kHz. Empty lyrics make it instrumental."""
+    import torch
+
+    generator = torch.Generator(device="cpu").manual_seed(seed)
+    with torch.inference_mode():
+        out = loaded.model(
+            prompt=prompt,
+            lyrics=lyrics or "[instrumental]",
+            audio_duration=duration,
+            num_inference_steps=ACE_STEPS,
+            generator=generator,
+        )
+    audio = out.audios[0].detach().float().cpu().numpy()
+    if audio.ndim == 1:
+        audio = audio[None, :]
+    return _peak(audio), int(getattr(loaded.model, "sample_rate", 48000))
 
 
 def generate_sfx(loaded, prompt: str, negative: str | None, duration: float, steps: int, seed: int, device: str):

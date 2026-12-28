@@ -100,7 +100,8 @@ class AudioRequest(BaseModel):
         default="music", description="music = MusicGen (VGI_AUDIO_MODEL); sfx = Stable Audio Open (VGI_SFX_MODEL)."
     )
     negative_prompt: Optional[str] = Field(default=None, description="sfx only; omit for the default.")
-    duration: float = Field(default=8.0, gt=0.5, le=47.0, description="Seconds (music up to 30, sfx up to 47).")
+    lyrics: Optional[str] = Field(default=None, description="ACE-Step music only; omit for instrumental.")
+    duration: float = Field(default=8.0, gt=0.5, le=47.0, description="Seconds (MusicGen up to 30, ACE-Step and sfx up to 47).")
     steps: int = Field(default=100, ge=10, le=250, description="sfx only: diffusion steps.")
     model: Optional[str] = Field(default=None, description="HF model id override.")
     name: Optional[str] = Field(default=None, description="Output file stem (no extension).")
@@ -331,7 +332,7 @@ def generate_audio(req: AudioRequest):
     model_id = req.model or (settings.sfx_model if req.engine == "sfx" else settings.audio_model)
     if engines.is_sfx_model(model_id) != (req.engine == "sfx"):
         raise HTTPException(status_code=422, detail=f"model {model_id} does not fit engine {req.engine!r}")
-    limit = engines.SFX_MAX_S if req.engine == "sfx" else engines.MUSIC_MAX_S
+    limit = engines.SFX_MAX_S if req.engine == "sfx" else engines.music_limit(model_id)
     if req.duration > limit:
         raise HTTPException(status_code=422, detail=f"{req.engine} audio is limited to {limit:.0f} s")
     # A loop crossfade folds the tail into the head; generate that much extra.
@@ -346,6 +347,9 @@ def generate_audio(req: AudioRequest):
         if req.engine == "sfx":
             negative = engines.SFX_NEGATIVE if req.negative_prompt is None else req.negative_prompt
             master, sr = engines.generate_sfx(loaded, prompt, negative, gen_duration, req.steps, seed, device)
+        elif loaded.kind == "ace":
+            negative = None
+            master, sr = engines.generate_ace(loaded, prompt, req.lyrics or "", gen_duration, seed, device)
         else:
             negative = None
             master, sr = engines.generate_music(loaded, prompt, gen_duration, seed, device)

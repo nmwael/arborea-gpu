@@ -253,3 +253,16 @@ brick texture's seam, and that `/v1/images/generate` still works with the IP-Ada
 - Windows commit limit: with a small page file and other heavy apps open, loading weights can fail with
   "The paging file is too small" or crash natively. A larger page file (e.g. 16-32 GB) avoids this.
 - This is a local-only dev server (binds to 127.0.0.1). Do not expose it publicly without auth.
+
+## Music engine (ACE-Step 1.5)
+
+`.\vgi.ps1 music` (or the menu) chooses the music engine: `musicgen`, `musicgen-medium` or `ace-step`. `ace-step` needs a one-time local
+conversion (about 6 GB download, 5.9 GB result) because only the 4B XL build is published in diffusers format and it does not fit 12 GB:
+
+```
+python -c "from huggingface_hub import snapshot_download as d; d('ACE-Music/Ace-Step1.5', local_dir='models/ace-step-1.5-src', allow_patterns=['acestep-v15-turbo/*','vae/*','Qwen3-Embedding-0.6B/*','config.json'])"
+python scripts/convert_ace_step.py --checkpoint_dir models/ace-step-1.5-src --dit_config acestep-v15-turbo --output_dir models/ace-step-1.5-turbo-diffusers --dtype bf16
+```
+
+The source folder can be deleted afterwards. If loading crashes with access violations or "paging file is too small", Windows has run out of
+memory commit: stop WSL (`wsl --shutdown`) or enlarge the pagefile. ACE-Step takes an optional `lyrics` field and makes up to 47 s.

@@ -14,6 +14,8 @@
                                           server is older than the code on disk.
   .\vgi.ps1 logs [server|supervisor]      Follow a log (Ctrl+C to stop).
   .\vgi.ps1 autostart on|off|status       Per-user Startup entry that runs "vgi.ps1 start" at login.
+  .\vgi.ps1 music [musicgen|ace-step]     Show or choose the music engine (saved in music-engine.txt, used by start).
+  .\vgi.ps1 [menu]                        Interactive menu with all of the above. Runs when no command is given.
 
   Defaults suit everyday use and the Arborea devcontainer: binds 0.0.0.0 (reachable as host.docker.internal),
   VGI_LOW_VRAM=1 (a game can share the GPU). -Full uses all VRAM (VGI_LOW_VRAM=0); -LocalOnly binds 127.0.0.1.
@@ -25,8 +27,8 @@
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('setup', 'start', 'stop', 'restart', 'status', 'logs', 'autostart', 'supervise', 'help')]
-    [string]$Command = 'help',
+    [ValidateSet('setup', 'start', 'stop', 'restart', 'status', 'logs', 'autostart', 'music', 'menu', 'supervise', 'help')]
+    [string]$Command = 'menu',
     [Parameter(Position = 1)] [string]$Arg,
     [int]$Port = 0,
     [switch]$Foreground,
@@ -45,6 +47,14 @@ $startupCmd = Join-Path ([Environment]::GetFolderPath('Startup')) 'arborea-gpu-i
 $logSupervisor = Join-Path $root 'supervisor.log'
 $logOut = Join-Path $root 'server.log'
 $logErr = Join-Path $root 'server.err.log'
+$musicFile = Join-Path $root 'music-engine.txt'
+
+# Music engines the menu can choose between. The first is the default.
+$musicEngines = [ordered]@{
+    'musicgen' = @{ Model = 'facebook/musicgen-small'; Label = 'MusicGen small'; Note = 'mono 32 kHz, max 30 s, about 1.2 GB VRAM, fast' }
+    'musicgen-medium' = @{ Model = 'facebook/musicgen-medium'; Label = 'MusicGen medium'; Note = 'mono 32 kHz, max 30 s, about 4 GB VRAM, better quality, 6 GB download' }
+    'ace-step' = @{ Model = (Join-Path $root 'models\ace-step-1.5-turbo-diffusers'); Label = 'ACE-Step 1.5 turbo'; Note = 'stereo 48 kHz, max 47 s, optional lyrics, about 6 GB VRAM with offload' }
+}
 
 # Load the CIM module before -WhatIf can turn its import into noise.
 $savedWhatIf = $WhatIfPreference; $WhatIfPreference = $false
@@ -58,7 +68,23 @@ function Set-Default([string]$name, [string]$value) {
     if (-not [Environment]::GetEnvironmentVariable($name)) { [Environment]::SetEnvironmentVariable($name, $value) }
 }
 
+function Get-MusicEngine {
+    if (Test-Path $musicFile) {
+        $v = (Get-Content $musicFile -TotalCount 1).Trim().ToLower()
+        if ($musicEngines.Contains($v)) { return $v }
+    }
+    return 'musicgen'
+}
+
+function Set-MusicEngine([string]$name) {
+    $name = $name.Trim().ToLower() -replace '^ace[-_ ]?step.*$', 'ace-step'
+    if (-not $musicEngines.Contains($name)) { throw "Unknown music engine '$name'. Choose: $($musicEngines.Keys -join ', ')" }
+    Set-Content -Path $musicFile -Value $name -Encoding ascii
+    Say "Music engine: $($musicEngines[$name].Label) ($($musicEngines[$name].Model)). Takes effect on the next server start."
+}
+
 function Set-ServerEnv {
+    Set-Default 'VGI_AUDIO_MODEL' $musicEngines[(Get-MusicEngine)].Model
     Set-Default 'VGI_ROOT' $root
     Set-Default 'VGI_HF_HOME' (Join-Path $root 'models')
     Set-Default 'VGI_OUTPUT_DIR' (Join-Path $root 'outputs')
@@ -253,6 +279,9 @@ function Show-Status {
         $img = if ($h.image_model_loaded) { $h.image_model_loaded } else { 'none loaded' }
         Say ("  health:    OK | {0} | VRAM {1}/{2} MB | image model: {3} | low_vram={4}" -f $h.gpu.name, $h.gpu.vram_allocated_mb, $h.gpu.vram_total_mb, $img, $h.low_vram)
     } else { Say '  health:    NOT RESPONDING' }
+    $me = Get-MusicEngine
+    Say ("  music:     {0} ({1})" -f $musicEngines[$me].Label, $musicEngines[$me].Model)
+    if ($h -and $h.PSObject.Properties['audio_model_loaded'] -and $h.audio_model_loaded) { Say "  audio loaded: $($h.audio_model_loaded)" }
 
     $ls = @(Get-Listeners)
     if ($ls.Count -eq 0) { Say '  listeners: none' }
@@ -308,6 +337,79 @@ function Set-Autostart([string]$mode) {
     }
 }
 
+# ---------------------------------------------------------------- music / menu
+function Invoke-Music {
+    if ($Arg) { Set-MusicEngine $Arg; return }
+    $cur = Get-MusicEngine
+    foreach ($k in $musicEngines.Keys) {
+        Say ("  {0} {1,-16} {2} - {3}" -f $(if ($k -eq $cur) { '*' } else { ' ' }), $k, $musicEngines[$k].Label, $musicEngines[$k].Note)
+    }
+    Say "Choose with: .\vgi.ps1 music <name>"
+}
+
+function Read-Choice([string]$prompt) { (Read-Host $prompt).Trim().ToLower() }
+
+function Show-MusicMenu {
+    while ($true) {
+        $cur = Get-MusicEngine
+        Say ''
+        Say 'Music engine'
+        $i = 1
+        $keys = @($musicEngines.Keys)
+        foreach ($k in $keys) {
+            Say ("  {0}) {1} {2} - {3}" -f $i, $(if ($k -eq $cur) { '*' } else { ' ' }), $musicEngines[$k].Label, $musicEngines[$k].Note)
+            $i++
+        }
+        Say '  b) back'
+        $c = Read-Choice 'Choose'
+        if ($c -eq 'b' -or $c -eq '') { return }
+        if ($c -match '^\d+$' -and [int]$c -ge 1 -and [int]$c -le $keys.Count) {
+            $new = $keys[[int]$c - 1]
+            if ($new -ne $cur) {
+                Set-MusicEngine $new
+                if (Get-Health) {
+                    if ((Read-Choice 'The server is running with the old engine. Restart it now? [Y/n]') -ne 'n') { Stop-Server; Start-Server }
+                }
+            } else { Say 'Already selected.' }
+            return
+        }
+        Warn 'Pick a number from the list, or b.'
+    }
+}
+
+function Show-Menu {
+    while ($true) {
+        $h = Get-Health
+        $me = Get-MusicEngine
+        Say ''
+        Say "arborea-gpu (VGI) - port $Port - server: $(if ($h) { 'running' } else { 'stopped' }) - music: $($musicEngines[$me].Label)"
+        Say '  1) Start'
+        Say '  2) Stop'
+        Say '  3) Restart'
+        Say '  4) Status'
+        Say '  5) Music engine...'
+        Say '  6) Logs (Ctrl+C returns to the shell)'
+        Say "  7) Autostart: $(if (Test-Path $startupCmd) { 'on -> turn off' } else { 'off -> turn on' })"
+        Say '  8) Setup (venv + dependencies)'
+        Say '  q) Quit'
+        $c = Read-Choice 'Choose'
+        try {
+            switch ($c) {
+                '1' { Start-Server }
+                '2' { Stop-Server }
+                '3' { Stop-Server; Start-Server }
+                '4' { Show-Status }
+                '5' { Show-MusicMenu }
+                '6' { $script:Arg = 'server'; Show-Logs }
+                '7' { Set-Autostart $(if (Test-Path $startupCmd) { 'off' } else { 'on' }) }
+                '8' { Invoke-Setup }
+                { $_ -in 'q', 'quit', 'exit', '' } { return }
+                default { Warn 'Pick 1-8 or q.' }
+            }
+        } catch { Warn $_.Exception.Message }
+    }
+}
+
 # ---------------------------------------------------------------- dispatch
 switch ($Command) {
     'setup'     { Invoke-Setup }
@@ -317,6 +419,8 @@ switch ($Command) {
     'restart'   { Stop-Server; Start-Server }
     'status'    { Show-Status }
     'logs'      { Show-Logs }
+    'music'     { Invoke-Music }
+    'menu'      { if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) { Show-Menu } else { Get-Help $PSCommandPath -Detailed } }
     'autostart' { Set-Autostart $(if ($Arg) { $Arg } else { 'status' }) }
     default     { Get-Help $PSCommandPath -Detailed }
 }

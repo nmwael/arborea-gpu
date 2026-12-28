@@ -157,7 +157,7 @@
         "properties": {
           "duration": {
             "default": 8.0,
-            "description": "Seconds (music up to 30, sfx up to 47).",
+            "description": "Seconds (MusicGen up to 30, ACE-Step and sfx up to 47).",
             "exclusiveMinimum": 0.5,
             "maximum": 47.0,
             "title": "Duration",
@@ -172,6 +172,18 @@
             ],
             "title": "Engine",
             "type": "string"
+          },
+          "lyrics": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ACE-Step music only; omit for instrumental.",
+            "title": "Lyrics"
           },
           "model": {
             "anyOf": [
