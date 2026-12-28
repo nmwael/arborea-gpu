@@ -107,6 +107,8 @@ Set `return_base64: true` when calling from inside a container so the image can 
   "negative_prompt": null,
   "duration": 8,
   "steps": 100,
+  "lyrics": null, "bpm": null, "keyscale": null, "timesignature": null,
+  "reference_audio_base64": null, "cover_strength": 0.7,
   "model": null,
   "name": "optional-output-name",
   "seed": null,
@@ -119,6 +121,14 @@ Set `return_base64: true` when calling from inside a container so the image can 
 - `engine`: `music` = MusicGen (max 30 s) or ACE-Step (max 240 s), `sfx` = Stable Audio Open 1.0 (max 47 s; `steps` applies). Stable Audio
   Open is gated: accept the licence at https://huggingface.co/stabilityai/stable-audio-open-1.0 and give the server an
   `HF_TOKEN` that may read gated repos. Without that the endpoint returns 403.
+- ACE-Step only (`VGI_AUDIO_MODEL` / `.\vgi.ps1 music ace-step`): `lyrics` (omit for instrumental), `bpm`, `keyscale` (for example
+  `"D minor"`) and `timesignature` (`"2"|"3"|"4"|"6"`) are hints. Output is stereo 48 kHz up to 240 s.
+- **Cover mode**: send `reference_audio_base64` (wav/ogg/flac, up to 240 s) and ACE-Step re-renders it in the prompt's
+  style while following its melody and harmony. Use it to turn a plain synth render of a score (for example Arborea's
+  `src/audio/scores.ts` cues) into a produced track. `cover_strength` 0..1 sets how closely it follows (default 0.7; raise it
+  if the tune drifts). When `duration` is omitted it matches the reference. MusicGen and Stable Audio reject a reference
+  with 422. Roughly 15-25 s for a 20 s cue once the model is loaded.
+  CLI: `python scripts/generate_audio.py --prompt "..." --reference theme.wav --keyscale "D minor" --bpm 66 --raw --out theme.wav`.
 - `post` is merged over the Amiga standard `{"sample_rate":22050,"bits":8,"normalize_db":-1,"format":"wav"}`.
   A field set to `null` removes it, and `"post": null` returns the raw master. Fields: `sample_rate`, `bits` (8|16),
   `dither`, `channels` (keep|mono), `lowpass_hz`, `amiga_filter` (3.3 kHz LED filter), `loop`, `loop_crossfade_s`,

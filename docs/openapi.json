@@ -155,6 +155,28 @@
       },
       "AudioRequest": {
         "properties": {
+          "bpm": {
+            "anyOf": [
+              {
+                "maximum": 300.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ACE-Step music only: tempo hint.",
+            "title": "Bpm"
+          },
+          "cover_strength": {
+            "default": 0.7,
+            "description": "Cover mode: 1 stays close to the reference.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Cover Strength",
+            "type": "number"
+          },
           "duration": {
             "default": 8.0,
             "description": "Seconds (MusicGen up to 30, sfx up to 47, ACE-Step up to 240).",
@@ -172,6 +194,19 @@
             ],
             "title": "Engine",
             "type": "string"
+          },
+          "keyscale": {
+            "anyOf": [
+              {
+                "maxLength": 24,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ACE-Step music only: key hint, e.g. \"D minor\".",
+            "title": "Keyscale"
           },
           "lyrics": {
             "anyOf": [
@@ -238,6 +273,18 @@
             "title": "Prompt",
             "type": "string"
           },
+          "reference_audio_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cover mode (ACE-Step music only): base64 of a wav/ogg/flac, up to 240 s. ACE-Step re-renders it in the prompt's style while following its melody and harmony, e.g. a plain synth render of a score. When duration is omitted it matches the reference.",
+            "title": "Reference Audio Base64"
+          },
           "return_base64": {
             "default": false,
             "description": "Include the final file as base64.",
@@ -269,6 +316,24 @@
             "minimum": 10.0,
             "title": "Steps",
             "type": "integer"
+          },
+          "timesignature": {
+            "anyOf": [
+              {
+                "enum": [
+                  "2",
+                  "3",
+                  "4",
+                  "6"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ACE-Step music only: beats per bar.",
+            "title": "Timesignature"
           }
         },
         "required": [

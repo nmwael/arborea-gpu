@@ -101,6 +101,16 @@ class AudioRequest(BaseModel):
     )
     negative_prompt: Optional[str] = Field(default=None, description="sfx only; omit for the default.")
     lyrics: Optional[str] = Field(default=None, description="ACE-Step music only; omit for instrumental.")
+    bpm: Optional[int] = Field(default=None, ge=30, le=300, description="ACE-Step music only: tempo hint.")
+    keyscale: Optional[str] = Field(default=None, max_length=24, description='ACE-Step music only: key hint, e.g. "D minor".')
+    timesignature: Optional[Literal["2", "3", "4", "6"]] = Field(default=None, description="ACE-Step music only: beats per bar.")
+    reference_audio_base64: Optional[str] = Field(
+        default=None,
+        description="Cover mode (ACE-Step music only): base64 of a wav/ogg/flac, up to 240 s. ACE-Step re-renders it in the "
+                    "prompt's style while following its melody and harmony, e.g. a plain synth render of a score. "
+                    "When duration is omitted it matches the reference.",
+    )
+    cover_strength: float = Field(default=0.7, ge=0.0, le=1.0, description="Cover mode: 1 stays close to the reference.")
     duration: float = Field(default=8.0, gt=0.5, le=240.0, description="Seconds (MusicGen up to 30, sfx up to 47, ACE-Step up to 240).")
     steps: int = Field(default=100, ge=10, le=250, description="sfx only: diffusion steps.")
     model: Optional[str] = Field(default=None, description="HF model id override.")
@@ -337,7 +347,35 @@ def generate_audio(req: AudioRequest):
         raise HTTPException(status_code=422, detail=f"{req.engine} audio is limited to {limit:.0f} s")
     # A loop crossfade folds the tail into the head; generate that much extra.
     extra = req.post.loop_crossfade_s if req.post is not None and req.post.loop else 0.0
-    gen_duration = min(limit, req.duration + extra)
+    reference = None
+    ref_raw = None
+    duration = req.duration
+    if req.reference_audio_base64 is not None:
+        import binascii
+
+        import numpy as np
+
+        if req.engine != "music" or not engines.is_ace_model(model_id):
+            raise HTTPException(status_code=422, detail="reference_audio_base64 (cover mode) needs engine 'music' with an ACE-Step model")
+        encoded = req.reference_audio_base64
+        if encoded.startswith("data:") and "," in encoded[:100]:
+            encoded = encoded.split(",", 1)[1]
+        try:
+            ref_raw = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError) as e:
+            raise HTTPException(status_code=400, detail=f"reference_audio_base64 is not valid base64: {e}") from e
+        try:
+            ref, ref_sr = audio_post.decode(ref_raw)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"reference_audio_base64 is not readable audio: {e}") from e
+        if ref.shape[-1] / ref_sr > engines.ACE_MAX_S:
+            raise HTTPException(status_code=400, detail=f"reference audio longer than {engines.ACE_MAX_S:.0f} s")
+        ref = audio_post.resample(ref, ref_sr, engines.ACE_SR) if ref_sr != engines.ACE_SR else ref
+        ref = ref.mean(axis=0, keepdims=True) if ref.shape[0] > 2 else ref
+        reference = np.repeat(ref, 2, axis=0) if ref.shape[0] == 1 else ref
+        if "duration" not in req.model_fields_set:
+            duration = reference.shape[-1] / engines.ACE_SR
+    gen_duration = min(limit, duration + extra)
 
     seed = req.seed if req.seed is not None else secrets.randbelow(2**31 - 1)
     started = time.time()
@@ -349,7 +387,10 @@ def generate_audio(req: AudioRequest):
             master, sr = engines.generate_sfx(loaded, prompt, negative, gen_duration, req.steps, seed, device)
         elif loaded.kind == "ace":
             negative = None
-            master, sr = engines.generate_ace(loaded, prompt, req.lyrics or "", gen_duration, seed, device)
+            master, sr = engines.generate_ace(
+                loaded, prompt, req.lyrics or "", gen_duration, seed, device, bpm=req.bpm, keyscale=req.keyscale,
+                timesignature=req.timesignature, reference=reference, cover_strength=req.cover_strength,
+            )
         else:
             negative = None
             master, sr = engines.generate_music(loaded, prompt, gen_duration, seed, device)
@@ -378,7 +419,8 @@ def generate_audio(req: AudioRequest):
         "/v1/audio/generate",
         recipe.scrub(req.model_dump(exclude={"return_base64", "return_master"})),
         {"model": loaded.model_id, "engine": req.engine, "seed": seed, "negative_prompt_used": negative,
-         "generated_seconds": round(master.shape[-1] / sr, 3), "master_sample_rate": sr},
+         "generated_seconds": round(master.shape[-1] / sr, 3), "master_sample_rate": sr,
+         **({"reference_audio_sha256": recipe.sha256(ref_raw)} if ref_raw is not None else {})},
     )
     recipe.write(path.with_name(f"{stem}.recipe.json"), rec)
 

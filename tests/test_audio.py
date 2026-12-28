@@ -153,3 +153,56 @@ def test_audio_postprocess_endpoint():
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["sample_rate"] == 22050 and body["bits"] == 8 and body["loop_seam"] < 3
+
+
+@pytest.fixture
+def ace_stub(monkeypatch):
+    seen = {}
+
+    def fake_ace(loaded, prompt, lyrics, duration, seed, device, **kw):
+        seen.update(duration=duration, lyrics=lyrics, **kw)
+        return _tone(duration, sr=48000, channels=2), 48000
+
+    monkeypatch.setattr(engines, "generate_ace", fake_ace)
+    monkeypatch.setattr(api.manager, "get_audio", lambda m=None: _LoadedAudio(m, "ace"))
+    return seen
+
+
+def _wav_b64(seconds, sr=22050, channels=1):
+    buf = io.BytesIO()
+    sf.write(buf, _tone(seconds, sr=sr, channels=channels).T, sr, format="WAV")
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def test_ace_cover_mode_resamples_reference_and_defaults_duration(ace_stub):
+    r = client.post("/v1/audio/generate", json={
+        "prompt": "western score", "model": "ace-step-1.5-turbo-diffusers", "reference_audio_base64": _wav_b64(5.0),
+        "cover_strength": 0.6, "bpm": 66, "keyscale": "D minor", "timesignature": "4", "post": None,
+    })
+    assert r.status_code == 200, r.text
+    ref = ace_stub["reference"]
+    assert ref.shape == (2, 5 * 48000) and ace_stub["cover_strength"] == 0.6
+    assert abs(ace_stub["duration"] - 5.0) < 0.01  # duration omitted: follows the reference
+    assert ace_stub["bpm"] == 66 and ace_stub["keyscale"] == "D minor" and ace_stub["timesignature"] == "4"
+    assert "reference_audio_sha256" in r.json()["recipe"]["inputs"]
+    assert "reference_audio_base64" not in r.json()["recipe"]["request"]
+
+
+def test_ace_long_duration_allowed_and_explicit_duration_wins(ace_stub):
+    r = client.post("/v1/audio/generate", json={"prompt": "x", "model": "ace-step-1.5-turbo-diffusers",
+                                                "duration": 200, "post": None})
+    assert r.status_code == 200, r.text
+    assert ace_stub["duration"] == 200 and ace_stub["reference"] is None
+    r = client.post("/v1/audio/generate", json={"prompt": "x", "model": "ace-step-1.5-turbo-diffusers", "duration": 241})
+    assert r.status_code == 422
+
+
+@pytest.mark.parametrize("payload,status", [
+    ({"model": "facebook/musicgen-small"}, 422),  # cover needs ACE-Step
+    ({"model": "ace-step-1.5-turbo-diffusers", "reference_audio_base64": "!!!"}, 400),
+    ({"model": "ace-step-1.5-turbo-diffusers", "reference_audio_base64": base64.b64encode(b"not audio").decode()}, 400),
+])
+def test_cover_rejects(ace_stub, payload, status):
+    payload = {"reference_audio_base64": _wav_b64(1.0), **payload}
+    r = client.post("/v1/audio/generate", json={"prompt": "x", **payload})
+    assert r.status_code == status, r.text

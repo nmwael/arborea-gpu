@@ -20,12 +20,17 @@ def main() -> int:
     p.add_argument("--prompt", required=True, help="Prompt text")
     p.add_argument("--name", help="Output name (file stem)")
     p.add_argument("--out", help="Local output path (writes base64 response; works inside devcontainer)")
-    p.add_argument("--duration", type=float, default=8.0)
+    p.add_argument("--duration", type=float, default=None, help="seconds (server default 8; with --reference it follows the reference)")
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--model", default=None)
     p.add_argument("--engine", choices=["music", "sfx"], default="music",
                    help="music = MusicGen (max 30 s), sfx = Stable Audio Open (max 47 s, gated licence)")
     p.add_argument("--negative-prompt", default=None)
+    p.add_argument("--lyrics", default=None, help="ACE-Step: lyrics (omit for instrumental)")
+    p.add_argument("--bpm", type=int, default=None, help="ACE-Step: tempo hint")
+    p.add_argument("--keyscale", default=None, help='ACE-Step: key hint, e.g. "D minor"')
+    p.add_argument("--reference", default=None, help="ACE-Step cover mode: audio file to re-render in the prompt's style")
+    p.add_argument("--cover-strength", type=float, default=None, help="cover mode: 0..1, higher stays closer (server default 0.7)")
     p.add_argument("--steps", type=int, default=None, help="sfx engine diffusion steps")
     p.add_argument("--loop", action="store_true", help="seamless loop (equal-power crossfade)")
     p.add_argument("--format", choices=["wav", "ogg"], default=None)
@@ -42,13 +47,16 @@ def main() -> int:
     payload = {
         "prompt": args.prompt,
         "engine": args.engine,
-        "duration": args.duration,
         "return_base64": bool(args.out),
     }
     for key, val in (("seed", args.seed), ("model", args.model), ("name", args.name),
-                     ("negative_prompt", args.negative_prompt), ("steps", args.steps)):
+                     ("negative_prompt", args.negative_prompt), ("steps", args.steps), ("duration", args.duration),
+                     ("lyrics", args.lyrics), ("bpm", args.bpm), ("keyscale", args.keyscale),
+                     ("cover_strength", args.cover_strength)):
         if val is not None:
             payload[key] = val
+    if args.reference:
+        payload["reference_audio_base64"] = base64.b64encode(Path(args.reference).read_bytes()).decode("ascii")
     if args.raw:
         payload["post"] = None
     else:
