@@ -116,7 +116,7 @@ Set `return_base64: true` when calling from inside a container so the image can 
 }
 ```
 
-- `engine`: `music` = MusicGen (max 30 s), `sfx` = Stable Audio Open 1.0 (max 47 s; `steps` applies). Stable Audio
+- `engine`: `music` = MusicGen (max 30 s) or ACE-Step (max 240 s), `sfx` = Stable Audio Open 1.0 (max 47 s; `steps` applies). Stable Audio
   Open is gated: accept the licence at https://huggingface.co/stabilityai/stable-audio-open-1.0 and give the server an
   `HF_TOKEN` that may read gated repos. Without that the endpoint returns 403.
 - `post` is merged over the Amiga standard `{"sample_rate":22050,"bits":8,"normalize_db":-1,"format":"wav"}`.
@@ -265,4 +265,4 @@ python scripts/convert_ace_step.py --checkpoint_dir models/ace-step-1.5-src --di
 ```
 
 The source folder can be deleted afterwards. If loading crashes with access violations or "paging file is too small", Windows has run out of
-memory commit: stop WSL (`wsl --shutdown`) or enlarge the pagefile. ACE-Step takes an optional `lyrics` field and makes up to 47 s.
+memory commit: stop WSL (`wsl --shutdown`) or enlarge the pagefile. ACE-Step takes an optional `lyrics` field and makes up to 240 s (4 min).

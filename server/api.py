@@ -101,7 +101,7 @@ class AudioRequest(BaseModel):
     )
     negative_prompt: Optional[str] = Field(default=None, description="sfx only; omit for the default.")
     lyrics: Optional[str] = Field(default=None, description="ACE-Step music only; omit for instrumental.")
-    duration: float = Field(default=8.0, gt=0.5, le=47.0, description="Seconds (MusicGen up to 30, ACE-Step and sfx up to 47).")
+    duration: float = Field(default=8.0, gt=0.5, le=240.0, description="Seconds (MusicGen up to 30, sfx up to 47, ACE-Step up to 240).")
     steps: int = Field(default=100, ge=10, le=250, description="sfx only: diffusion steps.")
     model: Optional[str] = Field(default=None, description="HF model id override.")
     name: Optional[str] = Field(default=None, description="Output file stem (no extension).")

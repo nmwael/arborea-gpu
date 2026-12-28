@@ -319,6 +319,7 @@ class ModelManager:
             pipe, streamed = self._from_pretrained(
                 AceStepPipeline, model_id, {"torch_dtype": torch.bfloat16 if device == "cuda" else dtype}, device
             )
+            pipe.vae.use_tiling = True  # decode long pieces in chunks; a full 4 min decode does not fit 12 GB
             if device == "cuda" and settings.low_vram:
                 pipe.enable_model_cpu_offload()  # the XL DiT does not fit next to a game on 12 GB
             elif not streamed:

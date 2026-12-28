@@ -157,9 +157,9 @@
         "properties": {
           "duration": {
             "default": 8.0,
-            "description": "Seconds (MusicGen up to 30, ACE-Step and sfx up to 47).",
+            "description": "Seconds (MusicGen up to 30, sfx up to 47, ACE-Step up to 240).",
             "exclusiveMinimum": 0.5,
-            "maximum": 47.0,
+            "maximum": 240.0,
             "title": "Duration",
             "type": "number"
           },

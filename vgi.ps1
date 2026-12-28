@@ -53,7 +53,7 @@ $musicFile = Join-Path $root 'music-engine.txt'
 $musicEngines = [ordered]@{
     'musicgen' = @{ Model = 'facebook/musicgen-small'; Label = 'MusicGen small'; Note = 'mono 32 kHz, max 30 s, about 1.2 GB VRAM, fast' }
     'musicgen-medium' = @{ Model = 'facebook/musicgen-medium'; Label = 'MusicGen medium'; Note = 'mono 32 kHz, max 30 s, about 4 GB VRAM, better quality, 6 GB download' }
-    'ace-step' = @{ Model = (Join-Path $root 'models\ace-step-1.5-turbo-diffusers'); Label = 'ACE-Step 1.5 turbo'; Note = 'stereo 48 kHz, max 47 s, optional lyrics, about 6 GB VRAM with offload' }
+    'ace-step' = @{ Model = (Join-Path $root 'models\ace-step-1.5-turbo-diffusers'); Label = 'ACE-Step 1.5 turbo'; Note = 'stereo 48 kHz, max 4 min, optional lyrics, about 6 GB VRAM with offload' }
 }
 
 # Load the CIM module before -WhatIf can turn its import into noise.

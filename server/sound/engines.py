@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 MUSIC_MAX_S = 30.0
-ACE_MAX_S = 47.0  # the API caps duration at 47 s; ACE-Step itself can go longer
+ACE_MAX_S = 240.0  # 4 min; the request field allows this much, each engine enforces its own limit
 ACE_STEPS = 8  # the turbo checkpoint is distilled for 8 steps
 SFX_MAX_S = 47.0  # Stable Audio Open's limit (~47.5 s)
 SFX_NEGATIVE = "low quality, distorted, muffled, noise, music"
