@@ -174,6 +174,14 @@ def _wav_b64(seconds, sr=22050, channels=1):
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+def test_ogg_encode_long_48k_stereo_does_not_crash():
+    # A single sf.write of ~20 s at 48 kHz killed the process natively; encode() writes in blocks.
+    audio = _tone(20.0, sr=48000, channels=2)
+    raw, ext = ap.encode(audio, 48000, "ogg", 16)
+    back, sr = ap.decode(raw)
+    assert ext == "ogg" and sr == 48000 and abs(back.shape[1] / sr - 20.0) < 0.1
+
+
 def test_ace_vocals_pass_language(ace_stub):
     r = client.post("/v1/audio/generate", json={
         "prompt": "folk", "model": "ace-step-1.5-turbo-diffusers", "duration": 4,

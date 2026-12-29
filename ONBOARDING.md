@@ -109,14 +109,47 @@ saves the file under `outputs\audio\` and returns its `path`. With `--out` the P
 ```
 
 **`scripts\generate-audio.ps1`** (small PowerShell client with no dependencies; prints the JSON response, so read `path`
-for the file. It has no `--seed`, `--out` or post options: use the Python client for those):
+for the file. It has `-Seed`, `-Out` (copy the result next to you), `-Raw` and `-Format ogg` (compressed Vorbis at 16-bit 48 kHz, not the 8-bit Amiga sound), but no loop, format or fade options: use the
+Python client for those. Its flags are PowerShell style (`-Prompt`), not `--prompt`):
 
 ```powershell
 .\scripts\generate-audio.ps1 -Prompt "sword clash, metal" -Engine sfx -Duration 2 -Name sword-clash
+.\scripts\generate-audio.ps1 -Prompt "calm village theme" -Seed 7 -Out .\village.wav
+.\scripts\generate-audio.ps1 -Prompt "calm village theme" -Seed 7 -Format ogg -Out .\village.ogg   # compressed, full quality
 .\scripts\generate-audio.ps1 -Prompt "tavern fiddle jig" -Duration 20 -Name tavern
 .\scripts\generate-audio.ps1 -Prompt "nordic folk ballad, female vocals" -Lyrics "[verse]`nHej verden" `
   -VocalLanguage da -Bpm 84 -Keyscale "D minor" -TimeSignature 4 -Duration 30 -Name ballad
 ```
+
+A complete song, end to end: Danish lyrics in a here-string (one lyric line per line, tags on their own lines),
+2 minutes, reproducible, compressed to OGG and copied next to you:
+
+```powershell
+$lyrics = @"
+[verse]
+Skærmen lyser op, vi er klar til vores spil,
+i en verden fuld af blokke, hvor vi gør, hvad vi vil.
+
+[chorus]
+Vi er et hold i Minecraft, sammen er vi bedst,
+hver en lille firkant bliver til en kæmpe fest!
+
+[verse]
+Med tårne, broer og haver i alle regnbuens farver,
+vi skaber hele byer, som hele verden arver.
+
+[chorus]
+Vi er et hold i Minecraft, sammen er vi bedst,
+hver en lille firkant bliver til en kæmpe fest!
+"@
+
+.\scripts\generate-audio.ps1 -Name minecraft_song -Duration 120 -Seed 7 -Format ogg -Out .\minecraft_song.ogg `
+  -Prompt "upbeat acoustic pop, warm family song, acoustic guitar, cheerful vocals" `
+  -Lyrics $lyrics -VocalLanguage da -Bpm 110 -Keyscale "C major" -TimeSignature 4
+```
+
+It needs the ACE-Step engine and takes a few minutes. Drop `-Format ogg` for the 8-bit Amiga WAV, or use `-Raw` for the 48 kHz WAV master
+(about 11x the size of the OGG). The server also keeps its own copy in `outputs\audio\`.
 
 Rules of thumb:
 

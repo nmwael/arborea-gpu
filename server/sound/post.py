@@ -162,7 +162,11 @@ def encode(audio: np.ndarray, sr: int, fmt: str = "wav", bits: int = 16) -> tupl
     data = _as_2d(audio).T
     buf = io.BytesIO()
     if fmt == "ogg":
-        sf.write(buf, data, sr, format="OGG", subtype="VORBIS")
+        # One big write crashes libsndfile's Vorbis encoder natively on Windows (stack overflow, exit
+        # -1073741571) for long 48 kHz clips, so feed it in blocks.
+        with sf.SoundFile(buf, "w", samplerate=sr, channels=data.shape[1], format="OGG", subtype="VORBIS") as f:
+            for i in range(0, len(data), 16384):
+                f.write(data[i:i + 16384])
         return buf.getvalue(), "ogg"
     sf.write(buf, data, sr, format="WAV", subtype="PCM_U8" if bits == 8 else "PCM_16")
     return buf.getvalue(), "wav"
