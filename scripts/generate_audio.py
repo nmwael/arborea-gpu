@@ -27,8 +27,10 @@ def main() -> int:
                    help="music = MusicGen (max 30 s), sfx = Stable Audio Open (max 47 s, gated licence)")
     p.add_argument("--negative-prompt", default=None)
     p.add_argument("--lyrics", default=None, help="ACE-Step: lyrics (omit for instrumental)")
+    p.add_argument("--vocal-language", default=None, help='ACE-Step: language code of the lyrics, e.g. "da", "de", "ja" (server default en)')
     p.add_argument("--bpm", type=int, default=None, help="ACE-Step: tempo hint")
     p.add_argument("--keyscale", default=None, help='ACE-Step: key hint, e.g. "D minor"')
+    p.add_argument("--timesignature", choices=["2", "3", "4", "6"], default=None, help="ACE-Step: beats per bar")
     p.add_argument("--reference", default=None, help="ACE-Step cover mode: audio file to re-render in the prompt's style")
     p.add_argument("--cover-strength", type=float, default=None, help="cover mode: 0..1, higher stays closer (server default 0.7)")
     p.add_argument("--steps", type=int, default=None, help="sfx engine diffusion steps")
@@ -51,7 +53,7 @@ def main() -> int:
     }
     for key, val in (("seed", args.seed), ("model", args.model), ("name", args.name),
                      ("negative_prompt", args.negative_prompt), ("steps", args.steps), ("duration", args.duration),
-                     ("lyrics", args.lyrics), ("bpm", args.bpm), ("keyscale", args.keyscale),
+                     ("lyrics", args.lyrics), ("vocal_language", args.vocal_language), ("bpm", args.bpm), ("keyscale", args.keyscale), ("timesignature", args.timesignature),
                      ("cover_strength", args.cover_strength)):
         if val is not None:
             payload[key] = val

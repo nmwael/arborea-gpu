@@ -101,6 +101,9 @@ class AudioRequest(BaseModel):
     )
     negative_prompt: Optional[str] = Field(default=None, description="sfx only; omit for the default.")
     lyrics: Optional[str] = Field(default=None, description="ACE-Step music only; omit for instrumental.")
+    vocal_language: Optional[str] = Field(
+        default=None, pattern=r"^[a-z]{2,3}(-[A-Za-z]{2,4})?$",
+        description='ACE-Step music only: language code of the lyrics, e.g. "en", "da", "de", "ja" (server default "en").')
     bpm: Optional[int] = Field(default=None, ge=30, le=300, description="ACE-Step music only: tempo hint.")
     keyscale: Optional[str] = Field(default=None, max_length=24, description='ACE-Step music only: key hint, e.g. "D minor".')
     timesignature: Optional[Literal["2", "3", "4", "6"]] = Field(default=None, description="ACE-Step music only: beats per bar.")
@@ -389,7 +392,7 @@ def generate_audio(req: AudioRequest):
             negative = None
             master, sr = engines.generate_ace(
                 loaded, prompt, req.lyrics or "", gen_duration, seed, device, bpm=req.bpm, keyscale=req.keyscale,
-                timesignature=req.timesignature, reference=reference, cover_strength=req.cover_strength,
+                timesignature=req.timesignature, vocal_language=req.vocal_language, reference=reference, cover_strength=req.cover_strength,
             )
         else:
             negative = None

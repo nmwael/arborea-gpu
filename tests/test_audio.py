@@ -174,6 +174,16 @@ def _wav_b64(seconds, sr=22050, channels=1):
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+def test_ace_vocals_pass_language(ace_stub):
+    r = client.post("/v1/audio/generate", json={
+        "prompt": "folk", "model": "ace-step-1.5-turbo-diffusers", "duration": 4,
+        "lyrics": "[verse]\nHej verden", "vocal_language": "da", "post": None})
+    assert r.status_code == 200, r.text
+    assert ace_stub["vocal_language"] == "da" and "Hej" in ace_stub["lyrics"]
+    bad = client.post("/v1/audio/generate", json={"prompt": "x", "vocal_language": "Danish!"})
+    assert bad.status_code == 422
+
+
 def test_ace_cover_mode_resamples_reference_and_defaults_duration(ace_stub):
     r = client.post("/v1/audio/generate", json={
         "prompt": "western score", "model": "ace-step-1.5-turbo-diffusers", "reference_audio_base64": _wav_b64(5.0),

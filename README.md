@@ -107,7 +107,7 @@ Set `return_base64: true` when calling from inside a container so the image can 
   "negative_prompt": null,
   "duration": 8,
   "steps": 100,
-  "lyrics": null, "bpm": null, "keyscale": null, "timesignature": null,
+  "lyrics": null, "vocal_language": null, "bpm": null, "keyscale": null, "timesignature": null,
   "reference_audio_base64": null, "cover_strength": 0.7,
   "model": null,
   "name": "optional-output-name",
@@ -121,7 +121,7 @@ Set `return_base64: true` when calling from inside a container so the image can 
 - `engine`: `music` = MusicGen (max 30 s) or ACE-Step (max 240 s), `sfx` = Stable Audio Open 1.0 (max 47 s; `steps` applies). Stable Audio
   Open is gated: accept the licence at https://huggingface.co/stabilityai/stable-audio-open-1.0 and give the server an
   `HF_TOKEN` that may read gated repos. Without that the endpoint returns 403.
-- ACE-Step only (`VGI_AUDIO_MODEL` / `.\vgi.ps1 music ace-step`): `lyrics` (omit for instrumental), `bpm`, `keyscale` (for example
+- ACE-Step only (`VGI_AUDIO_MODEL` / `.\vgi.ps1 music ace-step`): `lyrics` (omit for instrumental), `vocal_language` (code such as `"da"`, default `"en"`), `bpm`, `keyscale` (for example
   `"D minor"`) and `timesignature` (`"2"|"3"|"4"|"6"`) are hints. Output is stereo 48 kHz up to 240 s.
 - **Cover mode**: send `reference_audio_base64` (wav/ogg/flac, up to 240 s) and ACE-Step re-renders it in the prompt's
   style while following its melody and harmony. Use it to turn a plain synth render of a score (for example Arborea's

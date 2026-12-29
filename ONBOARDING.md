@@ -30,6 +30,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 ```
 
 - Models download on first use to `E:\arborea-gpu\models` (`VGI_HF_HOME`). Budget about 30 GB.
+- **Music engine:** choose with `.\vgi.ps1 music musicgen|musicgen-medium|ace-step`. Only ACE-Step sings; leave `lyrics` out for instrumental.
 - **Hugging Face token:** Stable Audio Open (SFX) is gated. Accept the licence at
   https://huggingface.co/stabilityai/stable-audio-open-1.0. Then set a User environment variable `HF_TOKEN`.
   A fine-grained token needs "read access to public gated repos". Never commit or print the token.
@@ -60,7 +61,7 @@ while encoding, and empties the CUDA cache after each request. Use it when a gam
 | `POST /v1/images/generate` | General-purpose single image (warns below 640x640 on SDXL) | yes |
 | `POST /v1/images/postprocess` | Crop, downscale and palette-quantize an existing image | no |
 | `POST /v1/palettes/extract` | Build a palette of N colours (up to 256) from approved art, keeping locked colours | no |
-| `POST /v1/audio/generate` | `engine: music` (MusicGen, ≤30 s) or `sfx` (Stable Audio Open, ≤47 s) | yes |
+| `POST /v1/audio/generate` | `engine: music` (MusicGen ≤30 s, or ACE-Step ≤240 s with optional `lyrics` for vocals plus `vocal_language`, `bpm`, `keyscale`, `timesignature` and cover mode via `reference_audio_base64`) or `sfx` (Stable Audio Open, ≤47 s) | yes |
 | `POST /v1/audio/postprocess` | Resample, loop, filter, convert to 8-bit | no |
 | `GET /v1/models`, `GET /health` | Configured models, standards, status | – |
 
@@ -105,7 +106,7 @@ server/
     schemas.py    graphics request models, STANDARD_POST, negative prompts, licence gate
     recipe.py     recipe JSON
   sound/
-    engines.py    MusicGen and Stable Audio Open generation
+    engines.py    MusicGen, ACE-Step and Stable Audio Open generation
     post.py       Amiga post chain, loop crossfade, loop_seam metric, WAV/OGG encode
 scripts/          CLI clients (generate_graphics.py, generate_audio.py, ...), gpu_smoke.py, supervisor
 tests/            pytest: CPU-only, stub pipelines, no model downloads

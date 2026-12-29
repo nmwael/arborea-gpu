@@ -50,7 +50,7 @@ ACE_SR = 48000
 
 
 def generate_ace(loaded, prompt: str, lyrics: str, duration: float, seed: int, device: str, *,
-                 bpm: int | None = None, keyscale: str | None = None, timesignature: str | None = None,
+                 bpm: int | None = None, keyscale: str | None = None, timesignature: str | None = None, vocal_language: str | None = None,
                  reference: np.ndarray | None = None, cover_strength: float = 0.7):
     """ACE-Step 1.5 (diffusers AceStepPipeline): stereo, 48 kHz. Empty lyrics make it instrumental.
 
@@ -66,6 +66,8 @@ def generate_ace(loaded, prompt: str, lyrics: str, duration: float, seed: int, d
         extra["keyscale"] = keyscale
     if timesignature:
         extra["timesignature"] = timesignature
+    if vocal_language:
+        extra["vocal_language"] = vocal_language
     if reference is not None:
         extra.update(task_type="cover", src_audio=torch.from_numpy(np.ascontiguousarray(reference)).float(),
                      audio_cover_strength=cover_strength)

@@ -334,6 +334,19 @@
             ],
             "description": "ACE-Step music only: beats per bar.",
             "title": "Timesignature"
+          },
+          "vocal_language": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z]{2,3}(-[A-Za-z]{2,4})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ACE-Step music only: language code of the lyrics, e.g. \"en\", \"da\", \"de\", \"ja\" (server default \"en\").",
+            "title": "Vocal Language"
           }
         },
         "required": [
