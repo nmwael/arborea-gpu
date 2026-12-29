@@ -13,11 +13,13 @@
 $ErrorActionPreference = "Stop"
 $payload = @{ prompt = $Prompt; duration = $Duration; name = $Name }
 if ($Engine) { $payload.engine = $Engine }
-if ($Lyrics) { $payload.lyrics = $Lyrics }
+# Typed "\n" or "\\n" in double quotes is literal text in PowerShell: turn it into real line breaks.
+if ($Lyrics) { $payload.lyrics = ($Lyrics -replace '\\+n', "`n") }
 if ($VocalLanguage) { $payload.vocal_language = $VocalLanguage }
 if ($Bpm -gt 0) { $payload.bpm = $Bpm }
 if ($Keyscale) { $payload.keyscale = $Keyscale }
 if ($TimeSignature) { $payload.timesignature = $TimeSignature }
-$body = $payload | ConvertTo-Json
-$resp = Invoke-RestMethod -Method Post -Uri "$Server/v1/audio/generate" -ContentType "application/json" -Body $body
+# Send UTF-8 bytes: Windows PowerShell 5.1 would otherwise encode a string body in a legacy codepage and break æ, ø, å.
+$body = [System.Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json))
+$resp = Invoke-RestMethod -Method Post -Uri "$Server/v1/audio/generate" -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 1800
 $resp | ConvertTo-Json -Depth 6

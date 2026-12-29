@@ -122,6 +122,7 @@ Rules of thumb:
 
 - Vocals, `vocal_language`, `bpm`, `keyscale`, `timesignature` and cover mode only work when the server music engine is
   ACE-Step (`.\vgi.ps1 music ace-step`, then `.\vgi.ps1 restart`). With MusicGen they are ignored. `sfx` ignores them too.
+- In PowerShell, line breaks in lyrics are `` `n `` inside double quotes (or a here-string). `generate-audio.ps1` also turns a typed `\n` into a line break. Danish and other non-ASCII lyrics work in both clients. Long songs take a while (about 2 minutes of audio is several minutes of generation), and the script waits up to 30 minutes.
 - Omit `--lyrics` for instrumental. Without `--vocal-language` the lyrics are treated as English.
 - Default output is the Amiga standard (8-bit, 22.05 kHz, -1 dBFS WAV). Use `--raw` for the untouched master.
 - The same `--seed` with the same prompt reproduces a clip. The response's `recipe` field records how a clip was made.
