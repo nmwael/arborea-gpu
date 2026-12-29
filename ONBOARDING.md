@@ -81,6 +81,52 @@ Every generated asset writes `<name>.recipe.json`. It holds the request (base64 
 versions, so the asset can be reproduced. Style references must declare a licence: `cc0`, `public-domain`,
 `own` or `cc-by` (with author). Anything else is rejected.
 
+### Audio from the command line (samples)
+
+Two clients wrap `POST /v1/audio/generate`. The server must be running (`.\vgi.ps1 start`). Without `--out` the server
+saves the file under `outputs\audio\` and returns its `path`. With `--out` the Python client also writes a local copy.
+
+**`scripts\generate_audio.py`** (full option set; `--help` lists everything):
+
+```powershell
+# Sound effect (Stable Audio Open, ≤47 s, gated licence + HF_TOKEN)
+.\.venv\Scripts\python scripts\generate_audio.py --engine sfx --prompt "wooden door creak, dungeon" --duration 3 --out outputs\door.wav
+
+# Instrumental music bed, seamless loop (MusicGen or ACE-Step, whichever the server runs)
+.\.venv\Scripts\python scripts\generate_audio.py --prompt "slow dungeon ambience, low drones" --duration 20 --loop --out outputs\dungeon.wav
+
+# Sung music with lyrics (ACE-Step only); tags go on their own lines
+.\.venv\Scripts\python scripts\generate_audio.py --prompt "warm nordic folk ballad, female vocals, acoustic guitar" `
+  --lyrics "[verse]`nSolen går ned bag de gamle træer`n[chorus]`nGå med mig hjem" `
+  --vocal-language da --bpm 84 --keyscale "D minor" --timesignature 4 --duration 30 --seed 7 --out outputs\ballad.wav
+
+# Cover mode (ACE-Step only): re-render a plain synth render of a score in a produced style
+.\.venv\Scripts\python scripts\generate_audio.py --prompt "orchestral western theme" --reference score.wav --cover-strength 0.7 --duration 30 --out outputs\cover.wav
+
+# Full-quality master instead of the Amiga 8-bit standard, ogg for the browser
+.\.venv\Scripts\python scripts\generate_audio.py --prompt "calm village theme" --raw --out outputs\village.wav
+.\.venv\Scripts\python scripts\generate_audio.py --prompt "calm village theme" --format ogg --bits 16 --out outputs\village.ogg
+```
+
+**`scripts\generate-audio.ps1`** (small PowerShell client with no dependencies; prints the JSON response, so read `path`
+for the file. It has no `--seed`, `--out` or post options: use the Python client for those):
+
+```powershell
+.\scripts\generate-audio.ps1 -Prompt "sword clash, metal" -Engine sfx -Duration 2 -Name sword-clash
+.\scripts\generate-audio.ps1 -Prompt "tavern fiddle jig" -Duration 20 -Name tavern
+.\scripts\generate-audio.ps1 -Prompt "nordic folk ballad, female vocals" -Lyrics "[verse]`nHej verden" `
+  -VocalLanguage da -Bpm 84 -Keyscale "D minor" -TimeSignature 4 -Duration 30 -Name ballad
+```
+
+Rules of thumb:
+
+- Vocals, `vocal_language`, `bpm`, `keyscale`, `timesignature` and cover mode only work when the server music engine is
+  ACE-Step (`.\vgi.ps1 music ace-step`, then `.\vgi.ps1 restart`). With MusicGen they are ignored. `sfx` ignores them too.
+- Omit `--lyrics` for instrumental. Without `--vocal-language` the lyrics are treated as English.
+- Default output is the Amiga standard (8-bit, 22.05 kHz, -1 dBFS WAV). Use `--raw` for the untouched master.
+- The same `--seed` with the same prompt reproduces a clip. The response's `recipe` field records how a clip was made.
+- From the devcontainer or from Arborea use `python3 .devcontainer/gpu-api.py audio ...`, which has the same music options.
+
 ## 5. Code map
 
 ```
